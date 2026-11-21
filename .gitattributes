@@ -1,0 +1,14 @@
+# Normalise line endings so a checkout on any platform is clean.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF: PowerShell and cmd both cope with LF, but
+# a .bat with LF endings can misbehave on older shells.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+*.iss  text eol=crlf
+
+# Binary assets: never touch them.
+*.png  binary
+*.ico  binary
+*.exe  binary

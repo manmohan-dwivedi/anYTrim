@@ -1,0 +1,7 @@
+# Everything needed to develop, package and document anYTrim.
+# Runtime dependencies live in requirements.txt; setup.ps1 installs those.
+
+-r requirements.txt
+
+pyinstaller>=6.0      # build.ps1: freezes the app into dist\anYTrim
+pillow>=10.0          # assets/brand/make_brand.py: icon, logo, banner

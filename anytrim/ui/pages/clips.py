@@ -1,0 +1,1095 @@
+"""The Clips page: cut one video into any number of lossless pieces.
+
+Two sources:
+  * a file already on disk  -> ffmpeg stream copy, instant
+  * a URL                   -> yt-dlp --download-sections, fetches only
+                               the ranges asked for
+
+Neither path re-encodes. See core/clips.py for why the IN point snaps.
+The preview is a separate, throwaway low-res render (see ui/preview.py) and
+never touches the clip that is actually produced.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QSizePolicy, QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
+)
+
+from ...core import clips as C
+from ...core.clips import ClipPlan, ClipRange
+from ...core.formats import CODEC_PREFS, QUALITY_PRESETS, FormatChoice
+from ...core.history import Entry, History
+from ...core.probe import MediaInfo
+from ...core.settings import Settings
+from ...core.tools import Toolchain
+from ..preview import (
+    AUDIO_AVAILABLE, PREVIEW_H, PREVIEW_W, ClipPreview, FrameWorker,
+    StreamUrlWorker,
+)
+from ..timeline import ClipTimeline
+from ..widgets import Card, faint, section_label
+
+COL_NUM, COL_ON, COL_IN, COL_OUT, COL_LEN, COL_REAL = range(6)
+MAX_CLIPS = 20
+
+
+class KeyframeWorker(QThread):
+    done = Signal(object)
+    progress = Signal(int, int)
+
+    def __init__(self, tools: Toolchain, path: str, times: list[float]):
+        super().__init__()
+        self.tools, self.path, self.times = tools, path, times
+
+    def run(self) -> None:
+        out: list[float | None] = []
+        for i, t in enumerate(self.times):
+            out.append(C.keyframe_at_or_before(self.tools, self.path, t))
+            self.progress.emit(i + 1, len(self.times))
+        self.done.emit(out)
+
+
+class ProbeDurationWorker(QThread):
+    done = Signal(float)
+
+    def __init__(self, tools: Toolchain, path: str):
+        super().__init__()
+        self.tools, self.path = tools, path
+
+    def run(self) -> None:
+        self.done.emit(C.probe_duration(self.tools, self.path) or 0.0)
+
+
+class ClipsPage(QWidget):
+    queue_requested = Signal(object)
+    go_to_queue = Signal()
+
+    def __init__(self, tools: Toolchain, st: Settings, history: History,
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        self.tools, self.st, self.history = tools, st, history
+        self.plan = ClipPlan(out_dir=st.download_dir)
+        self.preview_source = ""
+        self._kf: KeyframeWorker | None = None
+        self._dur: ProbeDurationWorker | None = None
+        self._url_worker: StreamUrlWorker | None = None
+        self._frames: dict[int, FrameWorker] = {}
+        self._pending_create = False
+        self._scrubbing = False
+        # (row, start, end) the preview is currently loaded with, so we can
+        # tell when the user has moved on to a different clip.
+        self._bound: tuple[int, float, float] | None = None
+
+        # Built before the UI, because the transport reads its volume.
+        self.preview = ClipPreview(tools, self)
+        self.preview.frame.connect(self._on_play_frame)
+        self.preview.position.connect(self._on_position)
+        self.preview.state_changed.connect(self._on_play_state)
+        self.preview.failed.connect(self._on_play_failed)
+        self.hzoom = 1.0
+        self.vzoom = 28
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Everything except the action bar scrolls, so the page works in a
+        # short window without the Create button sliding off.
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        body = QWidget()
+        body.setObjectName("ScrollBody")
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(20, 18, 20, 8)
+        lay.setSpacing(13)
+        lay.addWidget(self._build_source_card())
+        lay.addWidget(self._build_controls())
+        lay.addWidget(self._build_preview_card())
+        lay.addWidget(self._build_timeline_card())
+        lay.addWidget(self._build_table())
+        lay.addStretch(0)
+        self.scroll.setWidget(body)
+        outer.addWidget(self.scroll, 1)
+
+        foot = QWidget()
+        fl = QVBoxLayout(foot)
+        fl.setContentsMargins(20, 8, 20, 16)
+        fl.addWidget(self._build_footer())
+        outer.addWidget(foot, 0)
+
+        # Thumbnails are expensive-ish; coalesce bursts of drag events.
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setSingleShot(True)
+        self._thumb_timer.setInterval(350)
+        self._thumb_timer.timeout.connect(self._refresh_thumbs)
+
+        self._sync_all()
+
+    # ------------------------------------------------------- source card
+    def _build_source_card(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(16, 13, 16, 14)
+        v.setSpacing(9)
+
+        row = QHBoxLayout()
+        row.setSpacing(9)
+        row.addWidget(section_label("Source"))
+        self.recent = QComboBox()
+        self.recent.setMinimumWidth(240)
+        self.recent.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.recent.currentIndexChanged.connect(self._pick_recent)
+        row.addWidget(self.recent, 1)
+        browse = QPushButton("Open video file…")
+        browse.setObjectName("Ghost")
+        browse.setCursor(Qt.PointingHandCursor)
+        browse.clicked.connect(self._browse)
+        row.addWidget(browse)
+        v.addLayout(row)
+
+        self.src_lab = QLabel("Nothing loaded")
+        self.src_lab.setObjectName("Title")
+        self.src_lab.setWordWrap(True)
+        v.addWidget(self.src_lab)
+        self.mode_lab = faint("")
+        self.mode_lab.setWordWrap(True)
+        v.addWidget(self.mode_lab)
+
+        self.remote_row = QWidget()
+        rr = QHBoxLayout(self.remote_row)
+        rr.setContentsMargins(0, 2, 0, 0)
+        rr.setSpacing(9)
+        rr.addWidget(faint("Download the clips at"))
+        self.qual = QComboBox()
+        for key, label, _ in QUALITY_PRESETS:
+            self.qual.addItem(label, key)
+        rr.addWidget(self.qual)
+        self.codec = QComboBox()
+        for key, label in CODEC_PREFS:
+            self.codec.addItem(label, key)
+        rr.addWidget(self.codec)
+        rr.addStretch(1)
+        v.addWidget(self.remote_row)
+        self.remote_row.hide()
+
+        dest = QHBoxLayout()
+        dest.setSpacing(9)
+        dest.addWidget(section_label("Save to"))
+        self.dest_edit = QLineEdit(self.st.download_dir)
+        self.dest_edit.setToolTip(
+            "Clips go into a '<video name> clips' folder inside this one."
+        )
+        self.dest_edit.editingFinished.connect(self._dest_typed)
+        dest.addWidget(self.dest_edit, 1)
+        pick = QPushButton("Change…")
+        pick.setObjectName("Ghost")
+        pick.setCursor(Qt.PointingHandCursor)
+        pick.clicked.connect(self._pick_dest)
+        dest.addWidget(pick)
+        v.addLayout(dest)
+        return card
+
+    # --------------------------------------------------------- controls
+    def _build_controls(self) -> QWidget:
+        card = Card()
+        row = QHBoxLayout(card)
+        row.setContentsMargins(14, 11, 14, 11)
+        row.setSpacing(10)
+
+        row.addWidget(section_label("Clips"))
+        self.count = QSpinBox()
+        self.count.setRange(1, MAX_CLIPS)
+        self.count.setValue(1)
+        self.count.setFixedWidth(68)
+        self.count.setToolTip(
+            f"Number of IN/OUT pairs, up to {MAX_CLIPS}. Ranges may overlap."
+        )
+        self.count.valueChanged.connect(self._set_count)
+        row.addWidget(self.count)
+
+        add = QPushButton("Add")
+        add.setObjectName("Ghost")
+        add.setCursor(Qt.PointingHandCursor)
+        add.clicked.connect(lambda: self.count.setValue(self.count.value() + 1))
+        row.addWidget(add)
+
+        reset = QPushButton("Reset")
+        reset.setObjectName("Ghost")
+        reset.setCursor(Qt.PointingHandCursor)
+        reset.setToolTip(
+            "Back to a single clip, zoom fitted, keyframe results cleared. "
+            "The loaded video stays."
+        )
+        reset.clicked.connect(self._reset)
+        row.addWidget(reset)
+
+        sep = QFrame()
+        sep.setFrameShape(QFrame.VLine)
+        sep.setObjectName("Divider")
+        row.addSpacing(6)
+
+        # Sequential generator: "45 s x 10" lays ten back-to-back clips.
+        row.addWidget(faint("Every"))
+        self.gen_len = QDoubleSpinBox()
+        self.gen_len.setRange(1.0, 7200.0)
+        self.gen_len.setDecimals(0)
+        self.gen_len.setValue(45)
+        self.gen_len.setSuffix(" s")
+        self.gen_len.setFixedWidth(92)
+        row.addWidget(self.gen_len)
+        row.addWidget(faint("×"))
+        self.gen_count = QSpinBox()
+        self.gen_count.setRange(1, MAX_CLIPS)
+        self.gen_count.setValue(10)
+        self.gen_count.setFixedWidth(62)
+        row.addWidget(self.gen_count)
+        gen = QPushButton("Lay out")
+        gen.setObjectName("Ghost")
+        gen.setCursor(Qt.PointingHandCursor)
+        gen.setToolTip(
+            "Replace the clip list with back-to-back clips of that length, "
+            "starting from the first clip's IN point."
+        )
+        gen.clicked.connect(self._generate_sequential)
+        row.addWidget(gen)
+
+        row.addSpacing(6)
+        self.snap_btn = QPushButton("Check keyframes")
+        self.snap_btn.setObjectName("Ghost")
+        self.snap_btn.setCursor(Qt.PointingHandCursor)
+        self.snap_btn.setToolTip(
+            "Work out where each cut will really start. A lossless cut can "
+            "only begin on a keyframe."
+        )
+        self.snap_btn.clicked.connect(lambda: self._snap(create_after=False))
+        row.addWidget(self.snap_btn)
+
+        row.addStretch(1)
+        self.note_lab = faint("")
+        row.addWidget(self.note_lab)
+        return card
+
+    # ---------------------------------------------------------- preview
+    def _build_preview_card(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(14, 12, 14, 13)
+        v.setSpacing(9)
+
+        top = QHBoxLayout()
+        top.addWidget(section_label("Preview"))
+        top.addStretch(1)
+        self.state_lab = faint("")
+        top.addWidget(self.state_lab)
+        v.addLayout(top)
+
+        strip = QHBoxLayout()
+        strip.setSpacing(12)
+
+        self.in_thumb = QLabel("IN")
+        self.out_thumb = QLabel("OUT")
+        for lab, cap in ((self.in_thumb, "IN"), (self.out_thumb, "OUT")):
+            lab.setObjectName("Thumb")
+            lab.setFixedSize(int(150 * 16 / 9) // 2 * 2, 150)
+            lab.setAlignment(Qt.AlignCenter)
+            lab.setText(cap)
+
+        incol = QVBoxLayout()
+        incol.setSpacing(4)
+        incol.addWidget(faint("At the IN point"))
+        incol.addWidget(self.in_thumb)
+        strip.addLayout(incol)
+
+        self.screen = QLabel("Select a clip and press Play")
+        self.screen.setObjectName("Thumb")
+        self.screen.setMinimumSize(PREVIEW_W // 2, PREVIEW_H // 2)
+        self.screen.setAlignment(Qt.AlignCenter)
+        self.screen.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.screen.setFixedHeight(PREVIEW_H)
+        strip.addWidget(self.screen, 1)
+
+        outcol = QVBoxLayout()
+        outcol.setSpacing(4)
+        outcol.addWidget(faint("At the OUT point"))
+        outcol.addWidget(self.out_thumb)
+        strip.addLayout(outcol)
+
+        v.addLayout(strip)
+        v.addLayout(self._build_transport())
+        self.prev_note = faint(
+            "Preview is a throwaway low-res render — the clip itself is a "
+            "lossless copy."
+        )
+        v.addWidget(self.prev_note)
+        return card
+
+    @staticmethod
+    def _fit_widest(btn: QPushButton, labels: tuple[str, ...]) -> None:
+        """Reserve room for the longest caption the button will ever show.
+
+        sizeHint() accounts for the stylesheet's padding and the current
+        font, so this beats hard-coding pixels: a fixed 84px button clipped
+        "Resume" to "Resum", and 64px clipped "Unmute".
+        """
+        original = btn.text()
+        widest = 0
+        for text in labels:
+            btn.setText(text)
+            widest = max(widest, btn.sizeHint().width())
+        btn.setText(original)
+        btn.setMinimumWidth(widest)
+
+    def _build_transport(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(9)
+
+        self.play_btn = QPushButton("Play")
+        self.play_btn.setObjectName("Primary")
+        self.play_btn.setCursor(Qt.PointingHandCursor)
+        self.play_btn.setEnabled(False)
+        self.play_btn.clicked.connect(self._on_play_clicked)
+        row.addWidget(self.play_btn)
+
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setObjectName("Ghost")
+        self.stop_btn.setCursor(Qt.PointingHandCursor)
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self._on_stop_clicked)
+        row.addWidget(self.stop_btn)
+
+        # Scrubbing restarts the decode at the new offset: ffmpeg has no
+        # seek-in-place, so we only act on release, not on every pixel.
+        self.scrub = QSlider(Qt.Horizontal)
+        self.scrub.setRange(0, 1000)
+        self.scrub.setValue(0)
+        self.scrub.setEnabled(False)
+        self.scrub.setToolTip("Scrub within the clip")
+        self.scrub.sliderPressed.connect(lambda: setattr(self, "_scrubbing", True))
+        self.scrub.sliderReleased.connect(self._on_scrub_released)
+        row.addWidget(self.scrub, 1)
+
+        self.time_lab = QLabel("0:00 / 0:00")
+        self.time_lab.setObjectName("Mono")
+        self.time_lab.setMinimumWidth(104)
+        self.time_lab.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row.addWidget(self.time_lab)
+
+        self.loop_btn = QPushButton("Loop")
+        self.loop_btn.setObjectName("Ghost")
+        self.loop_btn.setCheckable(True)
+        self.loop_btn.setCursor(Qt.PointingHandCursor)
+        self.loop_btn.setToolTip("Replay the clip when it reaches the end")
+        row.addWidget(self.loop_btn)
+
+        self.mute_btn = QPushButton("Mute")
+        self.mute_btn.setObjectName("Ghost")
+        self.mute_btn.setCheckable(True)
+        self.mute_btn.setCursor(Qt.PointingHandCursor)
+        self.mute_btn.toggled.connect(self._on_mute)
+        row.addWidget(self.mute_btn)
+
+        self.vol = QSlider(Qt.Horizontal)
+        self.vol.setRange(0, 100)
+        self.vol.setValue(int(self.preview.volume * 100))
+        self.vol.setFixedWidth(110)
+        self.vol.setToolTip("Preview volume")
+        self.vol.valueChanged.connect(self._on_volume)
+        row.addWidget(self.vol)
+
+        self.vol_lab = faint(f"{self.vol.value()}%")
+        self.vol_lab.setMinimumWidth(38)
+        row.addWidget(self.vol_lab)
+
+        for btn, labels in (
+            (self.play_btn, ("Play", "Pause", "Resume")),
+            (self.stop_btn, ("Stop",)),
+            (self.loop_btn, ("Loop",)),
+            (self.mute_btn, ("Mute", "Unmute")),
+        ):
+            self._fit_widest(btn, labels)
+
+        if not AUDIO_AVAILABLE:
+            for w in (self.mute_btn, self.vol, self.vol_lab):
+                w.setEnabled(False)
+            self.vol_lab.setText("—")
+            self.mute_btn.setToolTip(
+                "Audio needs PySide6-Addons:  pip install PySide6-Addons")
+        return row
+
+    # --------------------------------------------------------- timeline
+    def _build_timeline_card(self) -> QWidget:
+        card = Card()
+        v = QVBoxLayout(card)
+        v.setContentsMargins(10, 10, 10, 10)
+        v.setSpacing(8)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        bar.addWidget(section_label("Timeline"))
+        bar.addStretch(1)
+        bar.addWidget(faint("Zoom"))
+        for text, slot, tip in (
+            ("−", lambda: self._zoom_h(1 / 1.6), "Zoom out"),
+            ("+", lambda: self._zoom_h(1.6), "Zoom in — scroll sideways for precision"),
+            ("Fit", lambda: self._zoom_h(0), "Fit the whole video"),
+        ):
+            b = QPushButton(text)
+            b.setObjectName("Ghost")
+            b.setFixedWidth(46)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(slot)
+            bar.addWidget(b)
+        bar.addSpacing(8)
+        bar.addWidget(faint("Rows"))
+        for text, delta in (("−", -8), ("+", 8)):
+            b = QPushButton(text)
+            b.setObjectName("Ghost")
+            b.setFixedWidth(46)
+            b.setToolTip("Taller or shorter clip rows")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, d=delta: self._zoom_v(d))
+            bar.addWidget(b)
+        self.zoom_lab = faint("1.0×")
+        bar.addWidget(self.zoom_lab)
+        v.addLayout(bar)
+
+        self.tl_scroll = QScrollArea()
+        self.tl_scroll.setWidgetResizable(True)
+        self.tl_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.tl_scroll.setMinimumHeight(150)
+        self.timeline = ClipTimeline()
+        self.timeline.set_lane_height(self.vzoom)
+        self.timeline.ranges_changed.connect(self._on_timeline_drag)
+        self.timeline.committed.connect(self._on_timeline_commit)
+        self.timeline.selected.connect(self._select_row)
+        self.tl_scroll.setWidget(self.timeline)
+        v.addWidget(self.tl_scroll)
+        return card
+
+    def _zoom_h(self, factor: float) -> None:
+        self.hzoom = 1.0 if factor == 0 else max(1.0, min(80.0, self.hzoom * factor))
+        self._apply_zoom()
+
+    def _zoom_v(self, delta: int) -> None:
+        self.vzoom = max(16, min(80, self.vzoom + delta))
+        self.timeline.set_lane_height(self.vzoom)
+        self._fit_timeline_height()
+
+    def _apply_zoom(self) -> None:
+        vw = max(200, self.tl_scroll.viewport().width())
+        self.timeline.setMinimumWidth(int(vw * self.hzoom))
+        self.zoom_lab.setText(f"{self.hzoom:.1f}×")
+        self._fit_timeline_height()
+
+    def _fit_timeline_height(self) -> None:
+        want = self.timeline.minimumHeight() + 12
+        self.tl_scroll.setMaximumHeight(max(150, min(430, want)))
+
+    def resizeEvent(self, event) -> None:                # noqa: N802
+        super().resizeEvent(event)
+        self._apply_zoom()
+
+    # ------------------------------------------------------------ table
+    def _build_table(self) -> QWidget:
+        self.table = QTableWidget()
+        self.table.setColumnCount(6)
+        self.table.setHorizontalHeaderLabels(
+            ["#", "On", "In", "Out", "Length", "Really starts at"]
+        )
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(32)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setShowGrid(False)
+        self.table.setMinimumHeight(170)
+        hh = self.table.horizontalHeader()
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for i in range(6):
+            hh.setSectionResizeMode(i, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(COL_REAL, QHeaderView.Stretch)
+        hh.setHighlightSections(False)
+        self.table.itemChanged.connect(self._on_cell_edited)
+        self.table.itemSelectionChanged.connect(self._on_row_selected)
+        return self.table
+
+    def _build_footer(self) -> QWidget:
+        card = Card()
+        row = QHBoxLayout(card)
+        row.setContentsMargins(16, 12, 16, 12)
+        row.setSpacing(14)
+        col = QVBoxLayout()
+        col.setSpacing(3)
+        self.out_lab = QLabel("—")
+        self.out_lab.setStyleSheet("font-size: 13px; font-weight: 600;")
+        self.out_lab.setWordWrap(True)
+        col.addWidget(self.out_lab)
+        col.addWidget(faint("Lossless stream copy — nothing is re-encoded."))
+        row.addLayout(col, 1)
+        self.create_btn = QPushButton("Create clips")
+        self.create_btn.setObjectName("Primary")
+        self.create_btn.setCursor(Qt.PointingHandCursor)
+        self.create_btn.clicked.connect(self._create)
+        row.addWidget(self.create_btn)
+        return card
+
+    # ------------------------------------------------------ destination
+    def _dest_typed(self) -> None:
+        text = self.dest_edit.text().strip()
+        if text:
+            self.plan.out_dir = text
+            self._sync_footer()
+
+    def _pick_dest(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(
+            self, "Where should the clips go?",
+            self.plan.out_dir or self.st.download_dir)
+        if chosen:
+            self.dest_edit.setText(chosen)
+            self.plan.out_dir = chosen
+            self._sync_footer()
+
+    # ------------------------------------------------------ source input
+    def refresh_recent(self) -> None:
+        self.recent.blockSignals(True)
+        self.recent.clear()
+        self.recent.addItem("Choose a finished download…", None)
+        seen = set()
+        for e in self.history.entries:
+            if e.is_clip or not e.file_exists or e.filepath in seen:
+                continue
+            seen.add(e.filepath)
+            self.recent.addItem(f"{e.title[:70]}", e.id)
+        self.recent.blockSignals(False)
+
+    def _pick_recent(self, index: int) -> None:
+        eid = self.recent.currentData()
+        if not eid:
+            return
+        entry = self.history.get(eid)
+        if entry and entry.file_exists:
+            self.load_local(entry.filepath, entry.title or Path(entry.filepath).stem)
+
+    def _browse(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose a video to clip", self.st.download_dir,
+            "Video files (*.mkv *.mp4 *.webm *.mov *.m4v *.avi *.ts);;All files (*)",
+        )
+        if path:
+            self.load_local(path, Path(path).stem)
+
+    def load_local(self, path: str, title: str) -> None:
+        self._stop_player()
+        self.plan = ClipPlan(title=title, source_path=path,
+                             out_dir=self.dest_edit.text().strip()
+                             or self.st.download_dir)
+        self.preview_source = path
+        self.src_lab.setText(title)
+        self.mode_lab.setText(f"Cutting straight from the file on disk — {path}")
+        self.remote_row.hide()
+        self._reset_ranges(1)
+        self.note_lab.setText("Reading duration…")
+        self.timeline.placeholder = "Reading the file's duration…"
+        self.timeline.set_source(0.0, self.plan.ranges)
+        self._dur = ProbeDurationWorker(self.tools, path)
+        self._dur.done.connect(self._on_duration)
+        self._dur.start()
+
+    def load_remote(self, info: MediaInfo) -> None:
+        self._stop_player()
+        self.plan = ClipPlan(title=info.title, url=info.url,
+                             duration=info.duration or 0.0,
+                             out_dir=self.dest_edit.text().strip()
+                             or self.st.download_dir)
+        self.preview_source = ""
+        self.src_lab.setText(info.title)
+        self.mode_lab.setText(
+            "Downloading only the selected ranges — the rest is never fetched."
+        )
+        self.remote_row.show()
+        self.recent.blockSignals(True)
+        self.recent.setCurrentIndex(0)
+        self.recent.blockSignals(False)
+        self._reset_ranges(1)
+        self._sync_all()
+
+        # Resolve a small progressive stream so the preview can seek it.
+        self.prev_note.setText("Preparing preview stream…")
+        self._url_worker = StreamUrlWorker(self.tools, info.url,
+                                           self.st.cookies_from_browser)
+        self._url_worker.done.connect(self._on_stream_url)
+        self._url_worker.failed.connect(
+            lambda m: self.prev_note.setText(f"Preview unavailable: {m}")
+        )
+        self._url_worker.start()
+
+    def _on_stream_url(self, url: str) -> None:
+        self.preview_source = url
+        self.prev_note.setText(
+            "Preview is a throwaway low-res render — the clip itself is a "
+            "lossless copy."
+        )
+        self._queue_thumbs()
+
+    def _on_duration(self, secs: float) -> None:
+        self.plan.duration = secs or None
+        if not secs:
+            self.note_lab.setText("Could not read this file's duration")
+            self.timeline.placeholder = (
+                "ffprobe could not read a duration from this file")
+        else:
+            self.note_lab.setText("")
+            self.timeline.placeholder = "Load a video to see its timeline"
+
+        # Ranges may already exist: they were created before the length was
+        # known, and the user can edit them while the probe runs. Clamp them
+        # into the real duration rather than recreating them, which used to
+        # throw away whatever had been set.
+        if secs:
+            for r in self.plan.ranges:
+                r.start = max(0.0, min(r.start, secs))
+                r.end = max(r.start + 0.05, min(r.end, secs))
+        if not self.plan.ranges:
+            self._reset_ranges(1)
+        self._sync_all()
+        self._queue_thumbs()
+
+    # ----------------------------------------------------------- ranges
+    def _default_range(self, index: int) -> ClipRange:
+        dur = self.plan.duration or 0.0
+        span = max(5.0, min(30.0, dur / 10.0) if dur else 30.0)
+        if self.plan.ranges:
+            start = min(self.plan.ranges[-1].end, max(0.0, dur - span)) if dur \
+                else self.plan.ranges[-1].end
+        else:
+            start = 0.0
+        return ClipRange(start, min(start + span, dur) if dur else start + span)
+
+    def _reset_ranges(self, n: int) -> None:
+        self.plan.ranges = []
+        for i in range(n):
+            self.plan.ranges.append(self._default_range(i))
+        self.count.blockSignals(True)
+        self.count.setValue(n)
+        self.count.blockSignals(False)
+
+    def _set_count(self, n: int) -> None:
+        cur = len(self.plan.ranges)
+        if n > cur:
+            for i in range(cur, n):
+                self.plan.ranges.append(self._default_range(i))
+        elif n < cur:
+            del self.plan.ranges[n:]
+        self._sync_all()
+        self._queue_thumbs()
+
+    def _reset(self) -> None:
+        """Clear the clip list back to one default range, keeping the source."""
+        self._stop_player()
+        self._reset_ranges(1)
+        self.hzoom = 1.0
+        self.vzoom = 28
+        self.timeline.set_lane_height(self.vzoom)
+        self.timeline.set_current(0)
+        self.note_lab.setText("")
+        self.screen.setPixmap(QPixmap())
+        self.screen.setText("Select a clip and press Play")
+        for lab, cap in ((self.in_thumb, "IN"), (self.out_thumb, "OUT")):
+            lab.setPixmap(QPixmap())
+            lab.setText(cap)
+        self._sync_all()
+        self._queue_thumbs()
+
+    def _generate_sequential(self) -> None:
+        """'45 s x 10' -> ten back-to-back 45-second clips."""
+        span = float(self.gen_len.value())
+        want = int(self.gen_count.value())
+        dur = self.plan.duration or 0.0
+        begin = self.plan.ranges[0].start if self.plan.ranges else 0.0
+
+        if dur:
+            room = max(0.0, dur - begin)
+            fits = int(room // span)
+            if fits < 1:
+                self.note_lab.setText(
+                    f"{C.format_timestamp(span)} does not fit after "
+                    f"{C.format_timestamp(begin)}")
+                return
+            if fits < want:
+                self.note_lab.setText(
+                    f"Only {fits} × {C.format_timestamp(span)} fit from "
+                    f"{C.format_timestamp(begin)}")
+                want = fits
+            else:
+                self.note_lab.setText("")
+        want = max(1, min(MAX_CLIPS, want))
+
+        self.plan.ranges = [
+            ClipRange(begin + i * span, begin + (i + 1) * span)
+            for i in range(want)
+        ]
+        self.count.blockSignals(True)
+        self.count.setValue(want)
+        self.count.blockSignals(False)
+        self.timeline.set_current(0)
+        self._sync_all()
+        self._queue_thumbs()
+
+    # -------------------------------------------------------------- sync
+    def _on_timeline_drag(self) -> None:
+        self._fill_table()
+        self._sync_footer()
+
+    def _on_timeline_commit(self) -> None:
+        self._sync_all()
+        self._release_if_stale()
+        self._queue_thumbs()
+
+    def _sync_all(self) -> None:
+        self.timeline.set_source(self.plan.duration or 0.0, self.plan.ranges)
+        self._apply_zoom()
+        self._fill_table()
+        self._sync_footer()
+
+    def _fill_table(self) -> None:
+        t = self.table
+        t.blockSignals(True)
+        t.setRowCount(0)
+        for i, r in enumerate(self.plan.ranges):
+            t.insertRow(i)
+            num = QTableWidgetItem(str(i + 1))
+            num.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            num.setForeground(QColor(C.clip_color(i)))
+            t.setItem(i, COL_NUM, num)
+
+            on = QTableWidgetItem()
+            on.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled
+                        | Qt.ItemIsSelectable)
+            on.setCheckState(Qt.Checked if r.enabled else Qt.Unchecked)
+            t.setItem(i, COL_ON, on)
+
+            for col, value in ((COL_IN, r.start), (COL_OUT, r.end)):
+                item = QTableWidgetItem(C.format_timestamp(value, with_ms=True))
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
+                              | Qt.ItemIsEditable)
+                t.setItem(i, col, item)
+
+            length = QTableWidgetItem(C.format_timestamp(r.length, with_ms=True))
+            length.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            t.setItem(i, COL_LEN, length)
+
+            if r.actual_start is None:
+                real = ("— press Check keyframes" if self.plan.is_local
+                        else "snaps to a keyframe when fetched")
+            elif r.lead_in < 0.001:
+                real = f"{C.format_timestamp(r.actual_start, True)}  (exact)"
+            else:
+                real = (f"{C.format_timestamp(r.actual_start, True)}  "
+                        f"(+{r.lead_in:.2f}s earlier)")
+            cell = QTableWidgetItem(real)
+            cell.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            t.setItem(i, COL_REAL, cell)
+        t.blockSignals(False)
+        if 0 <= self.timeline.current < t.rowCount():
+            t.selectRow(self.timeline.current)
+
+    def _sync_footer(self) -> None:
+        active = [r for r in self.plan.ranges if r.enabled]
+        n = len(active)
+        total = sum(r.length for r in active)
+        if not self.plan.title:
+            self.out_lab.setText("Load a video to start clipping")
+            self.create_btn.setEnabled(False)
+            self.play_btn.setEnabled(False)
+            return
+        self.out_lab.setText(
+            f"{n} clip{'s' if n != 1 else ''}  ·  {C.format_timestamp(total)} "
+            f"total  →  {self.plan.folder()}"
+        )
+        self.create_btn.setEnabled(n > 0)
+        self.create_btn.setText(
+            f"Create {n} clip{'s' if n != 1 else ''}" if n else "Create clips")
+        self.snap_btn.setEnabled(self.plan.is_local and n > 0)
+        self.play_btn.setEnabled(bool(self.preview_source) and n > 0)
+
+    def _select_row(self, index: int) -> None:
+        if 0 <= index < self.table.rowCount():
+            self.table.selectRow(index)
+        self._release_if_stale()
+        self._queue_thumbs()
+
+    def _on_row_selected(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if rows:
+            self.timeline.set_current(rows[0].row())
+            self._release_if_stale()
+            self._queue_thumbs()
+
+    def _on_cell_edited(self, item: QTableWidgetItem) -> None:
+        row, col = item.row(), item.column()
+        if not (0 <= row < len(self.plan.ranges)):
+            return
+        r = self.plan.ranges[row]
+        if col == COL_ON:
+            r.enabled = item.checkState() == Qt.Checked
+            self._sync_all()
+            return
+        if col not in (COL_IN, COL_OUT):
+            return
+        secs = C.parse_timestamp(item.text())
+        if secs is None:
+            self.note_lab.setText("Use 90, 1:30 or 1:02:03.5")
+            self._fill_table()
+            return
+        self.note_lab.setText("")
+        if self.plan.duration:
+            secs = min(secs, self.plan.duration)
+        if col == COL_IN:
+            r.start = max(0.0, secs)
+            if r.end <= r.start:
+                r.end = min(r.start + 1.0, self.plan.duration or r.start + 1.0)
+        else:
+            r.end = max(0.0, secs)
+            if r.start >= r.end:
+                r.start = max(0.0, r.end - 1.0)
+        r.actual_start = None
+        self._sync_all()
+        self._release_if_stale()
+        self._queue_thumbs()
+
+    # --------------------------------------------------------- preview
+    def _current_range(self) -> ClipRange | None:
+        i = self.timeline.current
+        if i < 0 or i >= len(self.plan.ranges):
+            i = 0
+        return self.plan.ranges[i] if self.plan.ranges else None
+
+    def _queue_thumbs(self) -> None:
+        if self.preview_source:
+            self._thumb_timer.start()
+
+    def _refresh_thumbs(self) -> None:
+        r = self._current_range()
+        if not r or not self.preview_source:
+            return
+        for slot, when in ((0, r.start), (1, max(0.0, r.end - 0.1))):
+            old = self._frames.get(slot)
+            if old is not None and old.isRunning():
+                continue
+            w = FrameWorker(self.tools, self.preview_source, when, slot)
+            w.done.connect(self._on_frame)
+            w.failed.connect(self._on_frame_failed)
+            self._frames[slot] = w
+            w.start()
+
+    def _on_frame(self, slot: int, when: float, img) -> None:
+        target = self.in_thumb if slot == 0 else self.out_thumb
+        target.setPixmap(QPixmap.fromImage(img).scaled(
+            target.width(), target.height(),
+            Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _on_frame_failed(self, slot: int, msg: str) -> None:
+        target = self.in_thumb if slot == 0 else self.out_thumb
+        target.setText("no frame")
+
+    def _signature(self) -> tuple[int, float, float] | None:
+        r = self._current_range()
+        if r is None:
+            return None
+        return (self.timeline.current, round(r.start, 3), round(r.end, 3))
+
+    def _release_if_stale(self) -> None:
+        """Drop a loaded clip once the selection moves to a different one.
+
+        Without this, pausing clip 1 and then clicking clip 2 left the
+        button saying "Resume" — and pressing it resumed clip 1, not the
+        clip you were looking at.
+        """
+        if self._bound is None:
+            return
+        if self._signature() == self._bound:
+            return
+        self._bound = None
+        if self.preview.state != "stopped":
+            self.preview.stop()
+        self.scrub.blockSignals(True)
+        self.scrub.setValue(0)
+        self.scrub.blockSignals(False)
+        self.play_btn.setText("Play")
+        self.stop_btn.setEnabled(False)
+        self.state_lab.setText("")
+        self._update_time(0.0)
+
+    def _start_playback(self, offset: float = 0.0) -> None:
+        r = self._current_range()
+        if not r or not self.preview_source:
+            return
+        self._bound = self._signature()
+        self.screen.setText("Decoding…")
+        self.preview.play(self.preview_source, r.start, r.length, offset)
+
+    def _on_play_clicked(self) -> None:
+        """Play, or pause/resume when the loaded clip is still the one shown."""
+        self._release_if_stale()
+        if self._bound is not None and self.preview.state in (
+                "playing", "paused", "buffering"):
+            self.preview.toggle()
+            return
+        self._start_playback()
+
+    def _on_stop_clicked(self) -> None:
+        self.preview.stop()
+        self._bound = None
+        self.scrub.setValue(0)
+        self._update_time(0.0)
+
+    def _on_scrub_released(self) -> None:
+        self._scrubbing = False
+        r = self._current_range()
+        if not r or not self.preview_source:
+            return
+        where = self.scrub.value() / 1000.0 * r.length
+        if self._bound is None or self.preview.state == "stopped":
+            self._start_playback(where)
+        else:
+            self.preview.seek(where)
+
+    def _on_volume(self, value: int) -> None:
+        self.preview.set_volume(value / 100.0)
+        self.vol_lab.setText(f"{value}%")
+        if value and self.mute_btn.isChecked():
+            self.mute_btn.setChecked(False)
+
+    def _on_mute(self, on: bool) -> None:
+        self.preview.set_muted(on)
+        self.mute_btn.setText("Unmute" if on else "Mute")
+
+    def _on_play_state(self, state: str) -> None:
+        self.play_btn.setText({"playing": "Pause", "paused": "Resume",
+                               "buffering": "Pause"}.get(state, "Play"))
+        self.stop_btn.setEnabled(state != "stopped")
+        self.scrub.setEnabled(bool(self.preview_source))
+        labels = {"buffering": "decoding…", "playing": "", "paused": "paused",
+                  "stopped": ""}
+        note = labels.get(state, "")
+        if state == "playing" and not self.preview.has_sound:
+            note = "no audio track"
+        self.state_lab.setText(note)
+        if state == "stopped" and self.loop_btn.isChecked():
+            # Reached the end with Loop on: start the same range again.
+            r = self._current_range()
+            if r and self.preview_source and self.scrub.value() >= 995:
+                QTimer.singleShot(120, self._start_playback)
+
+    def _on_play_frame(self, img, at: float) -> None:
+        self.screen.setPixmap(QPixmap.fromImage(img).scaled(
+            self.screen.width(), self.screen.height(),
+            Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def _on_position(self, at: float) -> None:
+        if self._scrubbing:
+            return
+        total = max(0.05, self.preview.length)
+        self.scrub.blockSignals(True)
+        self.scrub.setValue(int(min(1.0, at / total) * 1000))
+        self.scrub.blockSignals(False)
+        self._update_time(at)
+
+    def _update_time(self, at: float) -> None:
+        total = self.preview.length or (
+            self._current_range().length if self._current_range() else 0.0)
+        self.time_lab.setText(
+            f"{C.format_timestamp(at)} / {C.format_timestamp(total)}")
+
+    def _on_play_failed(self, msg: str) -> None:
+        self.play_btn.setText("Play")
+        self.stop_btn.setEnabled(False)
+        self.state_lab.setText("")
+        self.screen.setText("Preview failed")
+        self.prev_note.setText(f"Preview failed: {msg}")
+
+    def _stop_player(self) -> None:
+        self._bound = None
+        self.preview.stop()
+
+    # ------------------------------------------------------- keyframes
+    def _snap(self, create_after: bool = False) -> None:
+        if not self.plan.is_local:
+            if create_after:
+                self._enqueue()
+            return
+        targets = [r for r in self.plan.ranges if r.enabled]
+        if not targets:
+            return
+        self._pending_create = create_after
+        self.snap_btn.setEnabled(False)
+        self.create_btn.setEnabled(False)
+        self.note_lab.setText("Looking for keyframes…")
+        self._kf = KeyframeWorker(self.tools, self.plan.source_path,
+                                  [r.start for r in targets])
+        self._kf.progress.connect(
+            lambda i, n: self.note_lab.setText(f"Looking for keyframes… {i}/{n}"))
+        self._kf.done.connect(self._on_keyframes)
+        self._kf.start()
+
+    def _on_keyframes(self, results: list) -> None:
+        for r, kf in zip([r for r in self.plan.ranges if r.enabled], results):
+            r.actual_start = kf
+        self.note_lab.setText("")
+        self.snap_btn.setEnabled(True)
+        self._sync_all()
+        if self._pending_create:
+            self._pending_create = False
+            self._enqueue()
+
+    # ---------------------------------------------------------- create
+    def _create(self) -> None:
+        if self.plan.is_local:
+            self._snap(create_after=True)
+        else:
+            self._enqueue()
+
+    def _enqueue(self) -> None:
+        active = self.plan.active
+        if not active:
+            return
+        out_dir = self.plan.out_dir or self.st.download_dir
+        C.clip_folder(out_dir, self.plan.title).mkdir(parents=True, exist_ok=True)
+
+        choice = FormatChoice(mode="both", kind="preset",
+                              quality=self.qual.currentData() or "best",
+                              codec=self.codec.currentData() or "any")
+        entries: list[Entry] = []
+        for i, r in enumerate(active, start=1):
+            common = dict(
+                title=f"{self.plan.title} — clip {i}",
+                clip_of=self.plan.title, clip_index=i,
+                clip_start=r.start, clip_end=r.end,
+                clip_actual_start=(r.actual_start if r.actual_start is not None
+                                   else -1.0),
+                out_dir=out_dir, duration=r.length,
+                spec_label=f"{r.label}  ·  {C.format_timestamp(r.length)}",
+            )
+            if self.plan.is_local:
+                entries.append(Entry(kind="clip_local",
+                                     source_path=self.plan.source_path,
+                                     url=self.plan.url, **common))
+            else:
+                entries.append(Entry(kind="clip_remote", url=self.plan.url,
+                                     mode="both", choice_kind="preset",
+                                     quality=choice.quality, codec=choice.codec,
+                                     selector=choice.selector(),
+                                     sort=choice.sort(),
+                                     container=self.st.container,
+                                     speed_mbps=self.st.speed_limit_mbps,
+                                     **common))
+        self.queue_requested.emit(entries)
+        self.go_to_queue.emit()

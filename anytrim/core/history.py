@@ -1,0 +1,231 @@
+"""Persistent download history.
+
+Everything that has ever been queued lives here, including items whose file
+has since been deleted from disk. That is the point: history is a record of
+*what you downloaded*, not an index of *what is currently on the drive*, so
+you can re-download something months later with the same settings.
+
+Stored as JSON so it stays inspectable and hand-editable. Written atomically
+(temp file + replace) so a crash mid-write cannot leave a truncated file.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from .settings import config_dir
+
+HISTORY_PATH = config_dir() / "history.json"
+MAX_ENTRIES = 5000
+
+@dataclass
+class Entry:
+    """One download, past or present."""
+
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    url: str = ""
+    title: str = ""
+    uploader: str = ""
+    duration: float | None = None
+    thumbnail: str = ""
+
+    # "download"    -- an ordinary whole-video grab
+    # "clip_remote" -- fetch only a time range, via --download-sections
+    # "clip_local"  -- cut a range out of a file already on disk
+    kind: str = "download"
+    source_path: str = ""          # clip_local: the file being cut
+    clip_start: float = 0.0
+    clip_end: float = 0.0
+    clip_index: int = 0            # 1-based, for naming and ordering
+    clip_actual_start: float = -1.0  # after keyframe snap; -1 = unknown
+    clip_of: str = ""              # title of the source video
+
+    # What was asked for (enough to repeat the download exactly).
+    mode: str = "both"
+    choice_kind: str = "preset"
+    quality: str = "best"
+    codec: str = "any"
+    video_id: str = ""
+    audio_id: str = ""
+    selector: str = ""
+    sort: str = ""
+    spec_label: str = ""
+
+    container: str = "mkv"
+    audio_format: str = "original"
+    speed_mbps: float = 0.0
+    out_dir: str = ""
+
+    # Outcome.
+    state: str = "queued"
+    filepath: str = ""
+    filesize: int = 0
+    downloaded: int = 0
+    error: str = ""
+
+    added_at: float = field(default_factory=time.time)
+    finished_at: float = 0.0
+
+    # -- disk awareness ----------------------------------------------------
+    @property
+    def file_exists(self) -> bool:
+        return bool(self.filepath) and Path(self.filepath).is_file()
+
+    @property
+    def part_path(self) -> Path | None:
+        """The .part left behind by an interrupted download, if any."""
+        if not self.filepath:
+            return None
+        p = Path(self.filepath + ".part")
+        return p if p.is_file() else None
+
+    @property
+    def is_missing(self) -> bool:
+        """Completed once, but the file is no longer on disk."""
+        return self.state == "completed" and not self.file_exists
+
+    @property
+    def is_clip(self) -> bool:
+        return self.kind in ("clip_remote", "clip_local")
+
+    @property
+    def clip_length(self) -> float:
+        return max(0.0, self.clip_end - self.clip_start)
+
+    @property
+    def display_state(self) -> str:
+        if self.is_missing:
+            return "missing"
+        return self.state
+
+    @property
+    def size_on_disk(self) -> int:
+        try:
+            return Path(self.filepath).stat().st_size if self.file_exists else 0
+        except OSError:
+            return 0
+
+    def age_label(self) -> str:
+        secs = max(0, time.time() - (self.finished_at or self.added_at))
+        for limit, div, unit in (
+            (60, 1, "s"), (3600, 60, "min"), (86400, 3600, "h"),
+            (86400 * 30, 86400, "d"),
+        ):
+            if secs < limit:
+                n = int(secs / div)
+                return "just now" if unit == "s" and n < 5 else f"{n}{unit} ago"
+        return time.strftime("%d %b %Y", time.localtime(self.finished_at or self.added_at))
+
+
+class History:
+    """The whole list, newest first."""
+
+    def __init__(self, path: Path = HISTORY_PATH):
+        self.path = path
+        self.entries: list[Entry] = []
+        self.load()
+
+    # -- io ---------------------------------------------------------------
+    def load(self) -> None:
+        self.entries = []
+        if not self.path.is_file():
+            return
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        known = {f.name for f in fields(Entry)}
+        for row in raw if isinstance(raw, list) else []:
+            if isinstance(row, dict):
+                self.entries.append(
+                    Entry(**{k: v for k, v in row.items() if k in known})
+                )
+
+    def save(self) -> None:
+        del self.entries[MAX_ENTRIES:]
+        tmp = self.path.with_suffix(".tmp")
+        try:
+            tmp.write_text(
+                json.dumps([asdict(e) for e in self.entries], indent=1),
+                encoding="utf-8",
+            )
+            os.replace(tmp, self.path)     # atomic on Windows and POSIX
+        except OSError:
+            pass
+
+    # -- mutation ----------------------------------------------------------
+    def add(self, entry: Entry) -> Entry:
+        self.entries.insert(0, entry)
+        self.save()
+        return entry
+
+    def get(self, entry_id: str) -> Entry | None:
+        return next((e for e in self.entries if e.id == entry_id), None)
+
+    def update(self, entry_id: str, **changes) -> Entry | None:
+        e = self.get(entry_id)
+        if not e:
+            return None
+        for k, v in changes.items():
+            if hasattr(e, k):
+                setattr(e, k, v)
+        self.save()
+        return e
+
+    def remove(self, entry_ids: list[str], delete_files: bool = False) -> tuple[int, int]:
+        """Drop entries. Returns (entries removed, files deleted)."""
+        wanted = set(entry_ids)
+        removed = files = 0
+        keep: list[Entry] = []
+        for e in self.entries:
+            if e.id not in wanted:
+                keep.append(e)
+                continue
+            removed += 1
+            if delete_files:
+                for target in (Path(e.filepath) if e.filepath else None, e.part_path):
+                    if target and target.is_file():
+                        try:
+                            target.unlink()
+                            files += 1
+                        except OSError:
+                            pass
+        self.entries = keep
+        self.save()
+        return removed, files
+
+    def mark_interrupted(self) -> list[Entry]:
+        """Called at startup: anything still 'running' died with the app."""
+        touched = []
+        for e in self.entries:
+            if e.state in ("running", "queued"):
+                e.state = "paused"
+                e.error = "Interrupted when the app closed"
+                touched.append(e)
+        if touched:
+            self.save()
+        return touched
+
+    # -- queries -----------------------------------------------------------
+    def filtered(self, query: str = "", state: str = "all") -> list[Entry]:
+        q = query.strip().lower()
+        out = []
+        for e in self.entries:
+            if state != "all" and e.display_state != state:
+                continue
+            if q and q not in e.title.lower() and q not in e.url.lower():
+                continue
+            out.append(e)
+        return out
+
+    def counts(self) -> dict[str, int]:
+        c: dict[str, int] = {}
+        for e in self.entries:
+            k = e.display_state
+            c[k] = c.get(k, 0) + 1
+        return c

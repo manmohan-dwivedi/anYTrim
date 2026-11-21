@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environment (recreate with setup.ps1)
+.venv/
+
+# Build output. dist/ holds the packaged app and the setup .exe; those are
+# published as release assets, not committed.
+build/
+dist/
+*.spec
+
+# External binaries, if you ran build.ps1 -Portable or install-tools.ps1
+# against the checkout. They belong to their own projects.
+yt-dlp.exe
+ffmpeg.exe
+ffprobe.exe
+
+# Editors
+.idea/
+.vscode/
+
+# Local scratch
+_testout/
+_cliptest/
+_remotetest/
+_verify/
+*.log
+
+# Old deliverables the app copied in when the session moved here.
+_archive/
