@@ -13,7 +13,7 @@ GitHub Sponsors, Buy Me a Coffee or Ko-fi link in the first place.
 from __future__ import annotations
 
 APP_NAME = "anYTrim"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 TAGLINE = "Download and losslessly clip video, on Windows."
 
 # --- replace these two when you fork -------------------------------------

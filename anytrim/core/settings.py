@@ -19,10 +19,15 @@ CONFIG_PATH = config_dir() / "settings.json"
 
 
 def default_download_dir() -> str:
-    """Prefer the folder this machine already uses for YouTube pulls."""
-    for candidate in (Path("E:/YT-Downloads"), Path.home() / "Videos" / "anYTrim"):
-        if candidate.exists():
-            return str(candidate)
+    """Where new downloads land until the user picks somewhere else.
+
+    Videos\anYTrim keeps the app's output together and out of the way of
+    whatever else lives in Videos. Downloads is the fallback for the rare
+    machine without a Videos folder.
+    """
+    videos = Path.home() / "Videos"
+    if videos.is_dir():
+        return str(videos / "anYTrim")
     return str(Path.home() / "Downloads")
 
 

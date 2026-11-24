@@ -66,12 +66,49 @@ class MainWindow(QMainWindow):
         self._restore_interrupted()
         self._refresh_nav()
 
-        if not self.tools.ok:
+        self._check_tools()
+
+    # ------------------------------------------------------------- toolchain
+    def _check_tools(self) -> None:
+        """Show or clear the missing-tools banner on the Download page.
+
+        Points at the in-app repair rather than a winget command: the app
+        ships the same script the installer runs, so there is a one-click
+        fix and no reason to send someone to a terminal.
+        """
+        missing = [name for name, found in
+                   (("yt-dlp", self.tools.ytdlp), ("FFmpeg", self.tools.ffmpeg))
+                   if not found]
+        if not missing:
+            self.download_page._say("")
+            self.download_page.fetch_btn.setEnabled(True)
+            return
+
+        what = " and ".join(missing)
+        verb = "were" if len(missing) > 1 else "was"
+        if self.tools.ytdlp:
+            # ffmpeg alone is missing: fetching still works, but merging a
+            # separate video and audio stream will not, and nor will clips.
             self.download_page._say(
-                "yt-dlp was not found. Install it with:  "
-                "winget install yt-dlp.yt-dlp", "err",
-            )
+                f"{what} {verb} not found — downloads that need merging, and all "
+                f"clipping, will fail. Settings → Toolchain → Install missing "
+                f"tools fixes it.", "warn")
+            self.download_page.fetch_btn.setEnabled(True)
+        else:
+            self.download_page._say(
+                f"{what} {verb} not found, so nothing can be downloaded yet. "
+                f"Open Settings → Toolchain and press 'Install missing tools'.",
+                "err")
             self.download_page.fetch_btn.setEnabled(False)
+
+    def _on_tools_changed(self) -> None:
+        """Re-detect after a repair and hand the result to everything."""
+        self.tools = detect()
+        self.download_page.tools = self.tools
+        self.clips_page.tools = self.tools
+        self.settings_page.tools = self.tools
+        self.manager.tools = self.tools
+        self._check_tools()
 
     # ---------------------------------------------------------------- header
     def _build_header(self) -> QWidget:
@@ -130,6 +167,7 @@ class MainWindow(QMainWindow):
 
     # ----------------------------------------------------------------- wiring
     def _wire(self) -> None:
+        self.settings_page.tools_changed.connect(self._on_tools_changed)
         self.download_page.queue_requested.connect(self._enqueue_many)
         self.download_page.go_to_queue.connect(lambda: self.go(PAGE_QUEUE))
         self.download_page.clip_requested.connect(self._clip_remote)

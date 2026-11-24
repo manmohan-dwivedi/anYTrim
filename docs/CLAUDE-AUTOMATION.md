@@ -20,7 +20,7 @@ Clone the repository and open it with Claude Code. The skill in
 `.claude/skills/` is picked up automatically for that project.
 
 ```powershell
-git clone https://github.com/manmohan-dwivedi/anytrim.git
+git clone https://github.com/manmohan-dwivedi/anYTrim.git
 cd anytrim
 claude
 ```
@@ -114,14 +114,14 @@ anytrim clip "D:\video.mkv" --range 1:00:00-1:00:20 --dry-run --json
 {
   "ok": true,
   "dry_run": true,
-  "folder": "E:\\YT-Downloads\\My Video clips",
+  "folder": "C:\\Users\\you\\Videos\\anYTrim\\My Video clips",
   "clips": [
     {
       "index": 1,
       "start": 3600.0,
       "end": 3620.0,
       "actual_start": 3596.783,
-      "output": "E:\\YT-Downloads\\My Video clips\\My Video 01 1-00-00_1-00-20.mkv"
+      "output": "C:\\Users\\you\\Videos\\anYTrim\\My Video clips\\My Video 01 1-00-00_1-00-20.mkv"
     }
   ]
 }
@@ -199,7 +199,7 @@ anytrim history --state missing --json
 If you want Claude helping you work *on* anYTrim rather than with it:
 
 ```powershell
-git clone https://github.com/manmohan-dwivedi/anytrim.git
+git clone https://github.com/manmohan-dwivedi/anYTrim.git
 cd anytrim
 powershell -ExecutionPolicy Bypass -File setup.ps1
 claude

@@ -24,6 +24,9 @@ from ..widgets import Card, SpeedSpin, faint, section_label
 class SettingsPage(QWidget):
     theme_changed = Signal(str)
     parallel_changed = Signal(int)
+    # Emitted after the repair script runs, so the window can re-detect and
+    # clear its "yt-dlp was not found" banner without a restart.
+    tools_changed = Signal()
 
     def __init__(self, st: Settings, tools: Toolchain, parent: QWidget | None = None):
         super().__init__(parent)
@@ -204,17 +207,17 @@ class SettingsPage(QWidget):
         v.setContentsMargins(18, 15, 18, 17)
         v.setSpacing(8)
         v.addWidget(section_label("Toolchain"))
-        for text in (
-            f"yt-dlp   {self.tools.version()}",
-            f"ffmpeg   {self.tools.ffmpeg or 'not found'}",
-            f"settings {CONFIG_PATH}",
-            f"history  {HISTORY_PATH}",
-        ):
-            lab = QLabel(text)
+        # Held so a repair can rewrite them in place; a stale "not found"
+        # after a successful install is worse than no panel at all.
+        self.tool_labels: list[QLabel] = []
+        for _ in range(4):
+            lab = QLabel()
             lab.setObjectName("Mono")
             lab.setWordWrap(True)
             lab.setTextInteractionFlags(Qt.TextSelectableByMouse)
             v.addWidget(lab)
+            self.tool_labels.append(lab)
+        self._refresh_tool_labels()
         v.addWidget(faint("Update yt-dlp with:  winget upgrade yt-dlp.yt-dlp"))
 
         # Self-repair. The installer runs this same script; having it here
@@ -235,6 +238,15 @@ class SettingsPage(QWidget):
         row.addWidget(self.tools_status, 1)
         v.addLayout(row)
         self.lay.addWidget(c)
+
+    def _refresh_tool_labels(self) -> None:
+        for lab, text in zip(self.tool_labels, (
+            f"yt-dlp   {self.tools.ytdlp or 'not found'}",
+            f"ffmpeg   {self.tools.ffmpeg or 'not found'}",
+            f"settings {CONFIG_PATH}",
+            f"history  {HISTORY_PATH}",
+        )):
+            lab.setText(text)
 
     def _install_tools(self) -> None:
         """Run installer/install-tools.ps1 and report what it found."""
@@ -261,9 +273,11 @@ class SettingsPage(QWidget):
         from ...core.tools import detect
         self.tools = detect()
         self.tools_btn.setEnabled(True)
+        self._refresh_tool_labels()
+        self.tools_changed.emit()
         if self.tools.ytdlp and self.tools.ffmpeg:
             self.tools_status.setText(
-                "Done — yt-dlp and FFmpeg are ready. Restart anYTrim to use them.")
+                "Done — yt-dlp and FFmpeg are ready. No restart needed.")
         else:
             missing = ", ".join(
                 n for n, v in (("yt-dlp", self.tools.ytdlp),

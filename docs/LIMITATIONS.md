@@ -56,8 +56,8 @@ progress.
 
 ## Performance bottlenecks
 
-Where the time actually goes, measured on an i7-13700HX / RTX 4060 laptop
-against a 4 h 21 m 4K60 AV1 source.
+Where the time actually goes. Measured on a mid-range 2023 laptop against a
+four-hour 4K60 AV1 source; your numbers will differ, the shape will not.
 
 | Operation | Cost | Bound by |
 |---|---|---|

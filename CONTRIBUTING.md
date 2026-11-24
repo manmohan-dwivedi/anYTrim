@@ -10,7 +10,7 @@ the code is arranged, and the few rules that are not negotiable.
 You need **Windows 10 or 11**, **Python 3.12+**, and git.
 
 ```powershell
-git clone https://github.com/manmohan-dwivedi/anytrim.git
+git clone https://github.com/manmohan-dwivedi/anYTrim.git
 cd anytrim
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```

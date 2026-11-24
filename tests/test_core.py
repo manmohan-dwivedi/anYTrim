@@ -66,7 +66,7 @@ check("format 90.25 with ms", C.format_timestamp(90.25, True) == "01:30.250")
 # --------------------------------------------------------------------------
 section("Clip naming")
 
-TITLE = "GTA 6 Gameplay Walkthrough Part 1 FULL GAME [4K PS5 PRO] - No Commentary"
+TITLE = "Conference Keynote 2026 FULL SESSION [4K60 HDR] - No Commentary"
 folder = C.clip_folder(r"X:\out", TITLE)
 check("folder ends in ' clips'", folder.name.endswith(" clips"), folder.name)
 check("folder breaks on a word boundary", not folder.name.replace(" clips", "").endswith("G"),

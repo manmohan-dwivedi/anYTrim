@@ -5,28 +5,6 @@ in the spirit of Internet Download Manager: fetch first, choose exactly what
 you want, queue it, pause and resume it, and keep a permanent history you can
 re-download from later.
 
-## Getting it
-
-**Installed from `anYTrim-Setup-<version>.exe`** — the normal case. Setup
-also downloads yt-dlp and FFmpeg for you and puts them beside the
-application, so there is nothing else to install. Python is not required:
-the .exe carries its own.
-
-**Running from a source checkout** instead:
-
-```
-anYTrim\
-├─ anYTrim.bat                    ← double-click this to run
-├─ setup.ps1                      ← one-time install
-├─ build.ps1                      ← package into a standalone .exe
-├─ installer\install-tools.ps1    ← fetches yt-dlp + FFmpeg
-├─ docs\USER-GUIDE.md             ← you are here
-├─ anytrim\                       ← the application
-└─ .venv\                         ← Python environment, from setup
-```
-
----
-
 ## 1. The one rule: fetching is not downloading
 
 Pasting a link and pressing **Fetch details** only *asks* yt-dlp what exists.
@@ -58,29 +36,110 @@ progress back.
 
 ---
 
-## 3. Install
+## 3. Installing anYTrim
+
+### Step 1 — Download the installer
+
+Get `anYTrim-Setup-<version>.exe` from the
+[Releases page](https://github.com/manmohan-dwivedi/anYTrim/releases/latest).
+It is about 40 MB. Double-click it when it finishes.
+
+### Step 2 — Windows will warn you, and that is expected
+
+<img src="images/install-1-smartscreen.png" alt="The SmartScreen warning, before expanding it" width="420">
+
+Click **More info** — the small link under the message.
+
+<img src="images/install-2-more-info.png" alt="The same warning expanded, showing the app name and Run anyway" width="420">
+
+Now you can see what is actually being blocked, and a **Run anyway**
+button. Click it.
+
+> [!NOTE]
+> **This is not a virus warning.** SmartScreen shows it for every
+> application that has not paid for a code signing certificate, which
+> costs a few hundred dollars a year. "Unknown publisher" means exactly
+> that: Microsoft has not been told who published the file.
+>
+> If you want to be sure your download is genuine, compare its checksum
+> with the one on the release page:
+>
+> ```powershell
+> Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
+> ```
+>
+> [docs/CODE-SIGNING.md](CODE-SIGNING.md) explains the whole thing,
+> including what it would take to remove the warning. Never disable
+> SmartScreen or add antivirus exclusions to install something — that is
+> worse advice than the warning itself.
+
+### Step 3 — Choose how to install it
+
+<img src="images/install-3-mode.png" alt="The install mode chooser" width="420">
+
+| Option | When |
+|---|---|
+| **Install for me only** | The normal choice. No admin password, installs under your own account. |
+| **Install for all users** | Shared or managed machines. Needs an administrator password. |
+
+Then click through the wizard. Two tick-boxes are worth a glance:
+
+- **Create a desktop shortcut** — on by default.
+- **Add anYTrim to PATH** — lets you run `anytrim` in a terminal. Only
+  useful if you want the command line.
+
+### Step 4 — Setup fetches the two tools it needs
+
+A progress line says *Downloading yt-dlp and FFmpeg*. This is a one-off,
+around 190 MB, and usually under a minute. They are downloaded from their
+own publishers and put in anYTrim's folder — not scattered across your
+system. If you already have either installed, setup finds it and skips the
+download.
+
+**Python is not required.** It is built into the application.
+
+If that step fails — no internet, a firewall, a slow mirror — the
+installation still completes. Open anYTrim, go to **Settings → Toolchain**
+and press **Install missing tools** to try again. The Download page tells
+you if anything is still missing.
+
+### Step 5 — Open it
+
+Paste a link, press **Fetch details**, and you are going.
+
+---
+
+### Running from a source checkout instead
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File E:\anYTrim\setup.ps1
+git clone https://github.com/manmohan-dwivedi/anYTrim.git
+cd anYTrim
+powershell -ExecutionPolicy Bypass -File setup.ps1
+powershell -ExecutionPolicy Bypass -File installer\install-tools.ps1
 ```
 
-Creates the Python environment, installs Qt, checks for `yt-dlp` and `ffmpeg`
-(installing them via winget if absent), and puts shortcuts on the Desktop and
-Start menu. Then run **`anYTrim.bat`**, or:
+`setup.ps1` creates the Python environment and installs Qt;
+`install-tools.ps1` fetches yt-dlp and FFmpeg. Then run **`anYTrim.bat`**,
+or:
 
 ```powershell
-E:\anYTrim\.venv\Scripts\pythonw.exe -m anytrim
+.venv\Scripts\pythonw.exe -m anytrim
 ```
 
-If downloads start failing with "Requested format is not available", this is
-almost always the fix:
+Needs Python 3.12 or newer.
+
+### Keeping yt-dlp current
+
+If downloads start failing with "Requested format is not available", a
+stale yt-dlp is almost always the cause:
 
 ```powershell
 winget upgrade yt-dlp.yt-dlp
 ```
 
----
+Or press **Settings → Toolchain → Re-check / repair tools**.
 
+---
 ## 4. Downloading one video
 
 1. Paste a link → **Fetch details**.
@@ -253,10 +312,10 @@ ranges readable. Untick **On** to skip a clip without deleting it.
 Every clip from one video lands in a folder named after it:
 
 ```
-E:\YT-Downloads\
-└─ GTA 6 Gameplay Walkthrough Part 1 FULL clips\
-   ├─ GTA 6 Gameplay Walkthrough Part 1 FULL 01 1-00-00_1-00-20.mkv
-   └─ GTA 6 Gameplay Walkthrough Part 1 FULL 02 1-00-10_1-00-35.mkv
+C:\Users\you\Videos\anYTrim\
+└─ Conference Keynote 2026 clips\
+   ├─ Conference Keynote 2026 01 0-12-40_0-14-02.mkv
+   └─ Conference Keynote 2026 02 0-31-05_0-32-18.mkv
 ```
 
 The title is trimmed to 40 characters at a word boundary, illegal filename
@@ -524,8 +583,8 @@ capped at 1080p.
 | Smallest file at a resolution | AV1 |
 | Maximum player compatibility | H.264 |
 
-AV1 needs a recent decoder. An RTX 4060 handles it in hardware, and Premiere
-Pro 23.x (2023) and newer can import it.
+AV1 needs a reasonably recent decoder. Most GPUs from 2022 onwards decode
+it in hardware, and the 2023 releases of the major editors can import it.
 
 ### Why the top row isn't the highest bitrate
 
@@ -552,7 +611,7 @@ own copy, so changing a default never rewrites what is already queued.
 
 | Setting | Notes |
 |---|---|
-| **Folder** | where files land. Defaults to `E:\YT-Downloads` if it exists. |
+| **Folder** | where files land. Defaults to `Videos\anYTrim`. |
 | **Filename** | yt-dlp output template. `%(title).120B` truncates to 120 *bytes*, keeping long titles under Windows' path limit. |
 | **Default speed cap** | Mbps, applied to new links only. |
 | **Fragment threads** | parallel fragments within one download. Helps on HLS/live, barely matters on ordinary DASH. |
@@ -570,7 +629,7 @@ Settings save immediately. Paths to both config files are shown on the page.
 ## 13. Building a standalone .exe
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File E:\anYTrim\build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 Produces `dist\anYTrim\anYTrim.exe`. Add `-Portable` to copy `yt-dlp.exe`,
@@ -596,28 +655,10 @@ heuristics.
 | Everything comes out 360p | "Include pre-merged formats" is on and you picked format `18`. |
 | Slow right after resuming | YouTube throttles resumed range requests; yt-dlp reconnects automatically. |
 | A download sits at the same % forever | After 20s of silence the card turns amber. Press **Restart** — it reconnects and resumes from the `.part`. |
-| A URL clip looked stalled or kept failing | Fixed. yt-dlp's `--print` implies `--quiet`, which was swallowing the ffmpeg progress a section download reports through — so every clip looked frozen and restarting it threw the work away. It now reports real progress. |
+| A URL clip looks stalled | A section download reports progress less often than a whole-file one, so the bar can sit still for a while and still be working. Give it a moment before restarting. |
 | A URL clip restarts from zero when paused | Section downloads go through yt-dlp's ffmpeg downloader, which cannot resume. Local clips are instant, so prefer downloading once and clipping locally if you want several ranges. |
 | Changing the speed box does nothing | By design. Press **Apply** (or Enter in the box) to commit it. |
 | "Also delete those files" is greyed out | Nothing in the selection is on disk — no finished file and no `.part`. Removing the history entry is all there is to do. |
 | Playlist fetch returns nothing | Private or region-locked. Try cookies. |
 | A history row says "File missing" | You (or something else) deleted the file. Use **Download again**. |
 | App won't start, no window | Run `.venv\Scripts\python.exe -m anytrim` (not `pythonw`) in a terminal to see the error. |
-
----
-
-## 15. If you are also doing the Kick restream
-
-anYTrim replaces step 1 of
-`E:\YT-Downloads\YOUTUBE-TO-KICK-WORKFLOW.md` — use it instead of running
-`01-download-master.ps1` by hand. Everything after is unchanged:
-
-1. **anYTrim** → 2160p60 AV1 master into `E:\YT-Downloads`
-2. `02-list-keyframes.ps1` → find a keyframe
-3. `03-lossless-clip.ps1` → cut losslessly
-4. `04-make-mezzanine.ps1` → ProRes/DNxHR for Premiere
-5. `05-make-stream-file.ps1` → 1080p60 playback file for OBS → Kick
-
-anYTrim's "Best" pick applies the same ranking that workflow's `-S` string
-does (resolution → fps → HDR → DASH over HLS → bitrate), so both produce the
-same file.

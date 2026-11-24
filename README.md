@@ -18,7 +18,7 @@ source, in seconds, on any laptop.**
   <img src="https://img.shields.io/badge/♥%20%20Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project" height="46">
 </a>
 
-**`anYTrim-Setup-1.0.1.exe`** · 40 MB · free forever · no account, no ads, no watermark
+**`anYTrim-Setup-1.0.2.exe`** · 40 MB · free forever · no account, no ads, no watermark
 <br>
 <sub>Windows 10 or 11. Nothing else to install — setup fetches what it needs.</sub>
 
@@ -82,7 +82,7 @@ limit and no "pro" tier.
 
 </div>
 
-**1.** Download `anYTrim-Setup-1.0.1.exe` from that page.
+**1.** Download `anYTrim-Setup-1.0.2.exe` from that page.
 
 **2.** Double-click it. Click **Next** a few times. It installs in seconds and
 asks for no admin password.
@@ -101,12 +101,13 @@ signing certificate, which costs a few hundred dollars a year. It is not a
 virus warning — it means "Microsoft hasn't seen this file before".
 
 To continue: click **More info**, then **Run anyway**.
+[The user guide walks through it with screenshots](docs/USER-GUIDE.md#3-installing-anytrim).
 
 If you'd rather check first, every release publishes a SHA-256 checksum. Run
 this in PowerShell and compare it with the hash on the release page:
 
 ```powershell
-Get-FileHash .\anYTrim-Setup-1.0.1.exe -Algorithm SHA256
+Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
 ```
 
 The full explanation, including what it would take to remove the warning, is
