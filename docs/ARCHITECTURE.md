@@ -123,6 +123,7 @@ History persists to `%APPDATA%\anYTrim\history.json`, written atomically
 | `jobs.py` | Queue scheduling, concurrency, pause/resume, live speed changes. |
 | `workers.py` | Background `QThread`s for metadata fetching. |
 | `resources.py` | Finds the bundled icon and mark, frozen or not. |
+| `instance.py` | One running copy, and the socket a second launch arrives on. |
 | `pages/` | One module per screen. |
 
 ---

@@ -1,7 +1,7 @@
 # Shows a "Sponsor" button at the top of the repository.
 #
 # Only keys with a real account belong here: an unset or wrong handle
-# renders as a broken link. See docs/DONATIONS.md to add Buy Me a Coffee
-# or Ko-fi later.
+# renders as a broken link. To offer Buy Me a Coffee or Ko-fi as well, add
+# the key for it here and point DONATE_URL in anytrim/about.py at it.
 
 github: [manmohan-dwivedi]

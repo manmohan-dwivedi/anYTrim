@@ -3,6 +3,10 @@
 Thanks for looking. This document covers how to get a working checkout, how
 the code is arranged, and the few rules that are not negotiable.
 
+By taking part you agree to follow the
+[code of conduct](CODE_OF_CONDUCT.md). It is short, and it amounts to: be
+straightforward about the code and kind about the person.
+
 ---
 
 ## Getting set up
@@ -164,8 +168,17 @@ A short list of traps already paid for, so you do not pay again:
 
 1. Branch from `main`.
 2. Keep the change focused. One concern per pull request.
-3. Run the tests. Add one if you fixed a bug — a test that would have
-   caught it is worth more than the fix.
+3. Run the tests — **both** files:
+
+   ```powershell
+   .venv\Scripts\python.exe tests\test_core.py
+   .venv\Scripts\python.exe tests\test_windows.py
+   ```
+
+   `test_core.py` never imports Qt, which is what keeps it honest and
+   instant. `test_windows.py` builds real widgets offscreen and spawns a
+   second process, so it is slower. Add a test if you fixed a bug — one
+   that would have caught it is worth more than the fix.
 4. Update `docs/USER-GUIDE.md` if behaviour the user sees has changed.
 5. Open the pull request and fill in the template.
 
@@ -191,3 +204,9 @@ are enough.
 Open an issue with the output of `anytrim info` and the exact error text.
 Check `winget upgrade yt-dlp.yt-dlp` first — YouTube changes often, and a
 stale yt-dlp is behind most download failures.
+
+### Reporting conduct, not bugs
+
+Behaviour is reported privately, never in an issue. The route and what
+happens afterwards are in
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md#reporting).

@@ -6,8 +6,8 @@ PUBLISHER and REPO_URL out of this module when it stamps the installer, so
 there is no second copy to keep in step.
 
 Forking? Replace ``GITHUB_USER`` and ``DONATE_URL``. Those two strings are
-the only ones that need changing; see ``docs/DONATIONS.md`` for how to get a
-GitHub Sponsors, Buy Me a Coffee or Ko-fi link in the first place.
+the only ones that need changing, and ``is_placeholder()`` below keeps the
+app from showing a dead link while they are still unedited.
 """
 
 from __future__ import annotations

@@ -348,3 +348,10 @@ class SettingsPage(QWidget):
         self.par_combo.blockSignals(True)
         self.par_combo.setCurrentText(str(n))
         self.par_combo.blockSignals(False)
+
+    def sync_theme(self, value: str) -> None:
+        """Show a theme chosen somewhere else -- the header button, or the
+        Settings page of another window onto the same settings."""
+        self.theme_combo.blockSignals(True)
+        self.theme_combo.setCurrentText(value)
+        self.theme_combo.blockSignals(False)

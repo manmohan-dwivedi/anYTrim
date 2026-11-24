@@ -9,7 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMainWindow, QPushButton,
+    QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -30,12 +30,37 @@ from .theme import palette_for, stylesheet
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    """One window. There may be more than one; see :attr:`windows`."""
+
+    #: Every window currently open, oldest first.
+    #:
+    #: One copy of anYTrim keeps **one** download queue, one history and one
+    #: settings object; an extra window is an extra view of those, not a
+    #: second app. This list is what makes that true: a theme change has to
+    #: reach every window, and the queue may only be shut down when the last
+    #: one closes. See :mod:`anytrim.ui.instance` for how a second window
+    #: comes to be asked for in the first place.
+    windows: list["MainWindow"] = []
+
+    #: True while the "open another window?" question is on screen, so that
+    #: a flurry of double-clicks asks once instead of once per click.
+    _asking = False
+
+    def __init__(self, shared: "MainWindow | None" = None) -> None:
         super().__init__()
-        self.st = Settings.load()
-        self.tools = detect()
-        self.history = History()
-        self.manager = JobManager(self.tools, self.st, self.history)
+        if shared is None:
+            self.st = Settings.load()
+            self.tools = detect()
+            self.history = History()
+            self.manager = JobManager(self.tools, self.st, self.history)
+        else:
+            # Deliberately the same objects, not copies. Two windows each
+            # holding their own History would both write the whole file on
+            # save, and whichever closed last would silently erase the
+            # other's downloads.
+            self.st, self.tools = shared.st, shared.tools
+            self.history, self.manager = shared.history, shared.manager
+        MainWindow.windows.append(self)
 
         self.setWindowTitle("anYTrim")
         self.setMinimumSize(1060, 720)
@@ -63,7 +88,11 @@ class MainWindow(QMainWindow):
 
         self._wire()
         self.apply_theme()
-        self._restore_interrupted()
+        if shared is None:
+            # Resuming interrupted downloads is a once-per-launch job. A
+            # second window must not do it again: those entries are already
+            # under management, and re-adopting them would double the rows.
+            self._restore_interrupted()
         self._refresh_nav()
 
         self._check_tools()
@@ -244,14 +273,23 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------- app bits
     def _set_parallel(self, n: int) -> None:
         self.manager.set_parallel_limit(n)
-        self.queue_page.refresh_header()
-        self.settings_page.sync_parallel(n)
+        # The limit belongs to the shared queue, so every window has to be
+        # told -- otherwise one window's Settings page goes on showing a
+        # number that is no longer in force.
+        for w in MainWindow.windows:
+            w.queue_page.refresh_header()
+            w.settings_page.sync_parallel(n)
 
     def _set_theme(self, value: str) -> None:
         self.st.theme = value
         self.st.save()
-        self.theme_btn.setText("Light" if value == "dark" else "Dark")
-        self.apply_theme()
+        # The stylesheet is set on the application, so a second window would
+        # restyle itself anyway -- but its header button and its own
+        # hand-painted widgets would not. Go through all of them.
+        for w in MainWindow.windows:
+            w.theme_btn.setText("Light" if value == "dark" else "Dark")
+            w.settings_page.sync_theme(value)
+            w.apply_theme()
 
     def _toggle_theme(self) -> None:
         self.settings_page.theme_combo.setCurrentText(
@@ -307,8 +345,68 @@ class MainWindow(QMainWindow):
         except Exception:                                # noqa: BLE001
             pass
 
+    # -------------------------------------------------------- more windows
+    def front(self) -> None:
+        """Bring this window up, from wherever it currently is.
+
+        Three steps rather than one: Windows will not simply hand focus to
+        a process that did not ask for it, and a minimised window has to be
+        restored before raising it does anything visible.
+        """
+        self.setWindowState(
+            (self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def open_window(self) -> "MainWindow":
+        """Open another view onto the same queue, history and settings."""
+        window = MainWindow(shared=self)
+        window.show()
+        window.front()
+        return window
+
+    def on_second_launch(self) -> None:
+        """Someone started anYTrim again while this copy was running.
+
+        Answering here rather than in the newly started process is what
+        makes repeated double-clicking harmless: by now those processes
+        have exited, and all that reaches us is one signal per launch.
+        While the question is on screen the rest are dropped.
+        """
+        target = MainWindow.windows[-1] if MainWindow.windows else self
+        target.front()
+        if MainWindow._asking:
+            return
+
+        MainWindow._asking = True
+        try:
+            box = QMessageBox(target)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle("anYTrim is already open")
+            box.setText("anYTrim is already running.")
+            box.setInformativeText(
+                "Open a second window as well?\n\nBoth windows share one "
+                "download queue, one history and one set of settings, so "
+                "nothing is duplicated either way.")
+            another = box.addButton("Open another window",
+                                    QMessageBox.AcceptRole)
+            stay = box.addButton("Use this window", QMessageBox.RejectRole)
+            box.setDefaultButton(stay)           # Enter does the safe thing
+            box.exec()
+            if box.clickedButton() is another:
+                target.open_window()
+        finally:
+            MainWindow._asking = False
+
     # ---------------------------------------------------------------- close
     def closeEvent(self, event) -> None:                 # noqa: N802
-        self.manager.shutdown()
+        if self in MainWindow.windows:
+            MainWindow.windows.remove(self)
+        # The queue is shared between windows, so only the last one out may
+        # stop it. Closing a second window must not cancel the downloads
+        # still listed in the first.
+        if not MainWindow.windows:
+            self.manager.shutdown()
         self.st.save()
         super().closeEvent(event)

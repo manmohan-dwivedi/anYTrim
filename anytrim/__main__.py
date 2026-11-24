@@ -3,6 +3,12 @@
     python -m anytrim                 -> opens the window
     python -m anytrim <command> ...   -> runs the CLI (see anytrim/cli.py)
 
+Starting the GUI a second time does not start a second app: the launch is
+handed to the copy already running, which asks whether a second window is
+wanted. See anytrim/ui/instance.py for why it is done that way round. The
+CLI is never guarded -- a script may run as many commands at once as it
+likes.
+
 The packaged anYTrim.exe is built for the Windows GUI subsystem so that
 double-clicking it does not flash a console. That also means it normally has
 nowhere to print, so when it is invoked with CLI arguments it attaches to the
@@ -39,6 +45,7 @@ def run_gui() -> int:
     from PySide6.QtGui import QFont, QIcon
     from PySide6.QtWidgets import QApplication
 
+    from .ui.instance import SingleInstance
     from .ui.main_window import MainWindow
     from .ui.resources import asset
 
@@ -57,7 +64,16 @@ def run_gui() -> int:
     if icon_path:
         app.setWindowIcon(QIcon(icon_path))
 
+    # One app, however many times the shortcut gets double-clicked. If a
+    # copy is already running, hand it this launch and get out of the way;
+    # it decides whether to come to the front or open another window.
+    guard = SingleInstance(app)
+    if not guard.claim():
+        guard.hand_over()
+        return 0
+
     window = MainWindow()
+    guard.activation_requested.connect(window.on_second_launch)
     window.show()
     return app.exec()
 

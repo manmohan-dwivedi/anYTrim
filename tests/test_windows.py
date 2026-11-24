@@ -1,0 +1,284 @@
+"""Window and single-instance checks.
+
+Separate from ``test_core.py`` on purpose. Those checks never touch Qt, which
+is what keeps the core testable in a second with nothing installed. These
+ones have to build real widgets, so they need PySide6 and they are slower —
+about three seconds, most of it waiting on a second process.
+
+    .venv\\Scripts\\python.exe tests\\test_windows.py
+
+Nothing here touches your real settings or history: ``APPDATA`` is pointed at
+a throwaway folder before anything is imported, and Qt runs offscreen, so no
+window ever appears.
+
+Two internal modes let the file test itself across process boundaries:
+
+    --serve <logfile>   act as the copy that is already running
+    --launch            act as a second launch and hand over
+
+That matters because the interesting failure only happens between two real
+processes: the second one exits, Windows takes its end of the pipe with it,
+and a message nobody has read yet dies in the buffer. In-process checks
+cannot see that at all.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+_SANDBOX = Path(tempfile.mkdtemp(prefix="anytrim_tests_"))
+os.environ["APPDATA"] = str(_SANDBOX)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import QTimer                                  # noqa: E402
+from PySide6.QtNetwork import QLocalSocket                         # noqa: E402
+from PySide6.QtWidgets import QApplication, QPushButton            # noqa: E402
+
+from anytrim.ui.instance import _ACK, _HELLO, SingleInstance       # noqa: E402
+
+FAILED: list[str] = []
+
+
+def check(label: str, got, want) -> None:
+    ok = got == want
+    if not ok:
+        FAILED.append(label)
+    print(f"  {'pass' if ok else 'FAIL'}  {label}"
+          + ("" if ok else f"   got {got!r}, wanted {want!r}"))
+
+
+def section(name: str) -> None:
+    print(f"\n{name}")
+
+
+# =====================================================================
+# the two helper modes, which run instead of the checks
+# =====================================================================
+def serve(log: str) -> int:
+    """Be the copy that is already running: note every launch handed over."""
+    app = QApplication([])
+    guard = SingleInstance(app)
+    if not guard.claim():
+        print("nothing to do: another copy already holds the socket")
+        return 2
+    Path(log).write_text("", encoding="utf-8")       # 'ready' for the parent
+    print(f"listening on {guard.name}", flush=True)
+
+    def note() -> None:
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("launch\n")
+
+    guard.activation_requested.connect(note)
+    QTimer.singleShot(20_000, app.quit)              # never hang a test run
+    return app.exec()
+
+
+def launch() -> int:
+    """Be a second launch: refuse to start, hand over, exit."""
+    app = QApplication([])
+    guard = SingleInstance(app)
+    if guard.claim():
+        print("FAIL: claimed the socket, so nothing was listening")
+        return 1
+    return 0 if guard.hand_over() else 1
+
+
+if "--serve" in sys.argv:
+    raise SystemExit(serve(sys.argv[sys.argv.index("--serve") + 1]))
+if "--launch" in sys.argv:
+    raise SystemExit(launch())
+
+
+# =====================================================================
+# the checks
+# =====================================================================
+from anytrim.core.history import Entry                             # noqa: E402
+from anytrim.ui import jobs as uijobs                              # noqa: E402
+from anytrim.ui import main_window as mw                           # noqa: E402
+
+# Nothing may actually start downloading.
+uijobs.JobManager.pump = lambda self: None              # type: ignore
+
+app = QApplication(sys.argv)
+
+
+def spin(until, ms: int = 2000) -> None:
+    """Run the event loop until *until* is true, or time runs out.
+
+    The real app always sits inside ``app.exec()``; a test has to pump by
+    hand or a socket message is never delivered at all.
+    """
+    deadline = time.monotonic() + ms / 1000
+    while time.monotonic() < deadline and not until():
+        app.processEvents()
+        time.sleep(0.01)
+
+
+section("The socket guard")
+first = SingleInstance(app)
+check("the first copy claims the app", first.claim(), True)
+second = SingleInstance(app)
+check("a second copy is refused", second.claim(), False)
+
+seen: list[int] = []
+first.activation_requested.connect(lambda: seen.append(1))
+
+# hand_over() cannot be exercised from inside one process: it blocks in
+# waitForReadyRead, which pumps only its own socket, so the server half --
+# living here too -- never gets to accept the connection and acknowledge it.
+# The two-process section at the bottom covers that. What is checked here is
+# the server half: a message arriving is acknowledged and announced once.
+wire = QLocalSocket()
+wire.connectToServer(first.name)
+check("a launch can connect", wire.waitForConnected(500), True)
+wire.write(_HELLO)
+wire.flush()
+spin(lambda: bool(seen))
+check("the running copy is told once", len(seen), 1)
+check("and acknowledges it", bytes(wire.readAll().data()).strip(), _ACK)
+wire.abort()
+
+
+section("A second window is a second view, not a second app")
+w1 = mw.MainWindow()
+check("one window open", len(mw.MainWindow.windows), 1)
+
+# Something in flight, so seeding and the shutdown rule can both be checked.
+entry = Entry(url="https://example.invalid/watch?v=demo", title="In flight")
+job = w1.manager.adopt(entry)
+job.entry.state = "running"             # Job.state reads through to the entry
+
+w2 = w1.open_window()
+check("two windows open", len(mw.MainWindow.windows), 2)
+check("the settings object is shared", w2.st is w1.st, True)
+check("the history object is shared", w2.history is w1.history, True)
+check("the download queue is shared", w2.manager is w1.manager, True)
+check("a new window shows what is already running",
+      list(w2.queue_page.rows), [entry.id])
+
+
+section("A theme change reaches every window")
+w2._set_theme("light")
+check("the other window's header button flips", w1.theme_btn.text(), "Dark")
+check("its Settings page agrees",
+      w1.settings_page.theme_combo.currentText(), "light")
+w2._set_theme("dark")
+
+
+section("Closing one window leaves the shared queue alone")
+w2.close()
+check("one window left", len(mw.MainWindow.windows), 1)
+check("the download is still running", job.state, "running")
+
+
+section("The 'open another window?' question")
+
+
+class FakeBox:
+    """Stands in for QMessageBox, because exec() would block the test."""
+
+    instances: list["FakeBox"] = []
+    pick = "stay"               # which button the user 'clicks'
+    reentrant = False           # whether a further launch lands mid-question
+
+    Question = AcceptRole = RejectRole = object()
+
+    def __init__(self, parent=None):
+        self.parent = parent
+        self.buttons: dict[str, QPushButton] = {}
+        FakeBox.instances.append(self)
+
+    def setIcon(self, _):            pass            # noqa: E704,N802
+    def setWindowTitle(self, _):     pass            # noqa: E704,N802
+    def setText(self, _):            pass            # noqa: E704,N802
+    def setInformativeText(self, _): pass            # noqa: E704,N802
+    def setDefaultButton(self, _):   pass            # noqa: E704,N802
+
+    def addButton(self, label, _role):               # noqa: N802
+        self.buttons[label] = QPushButton(label)
+        return self.buttons[label]
+
+    def exec(self):
+        # A real modal dialog keeps the event loop turning, so another
+        # launch can arrive while it is up. The stand-in has to allow that.
+        if FakeBox.reentrant:
+            FakeBox.reentrant = False
+            self.parent.on_second_launch()
+
+    def clickedButton(self):                         # noqa: N802
+        return self.buttons["Open another window" if FakeBox.pick == "open"
+                            else "Use this window"]
+
+
+mw.QMessageBox = FakeBox                             # type: ignore
+
+FakeBox.pick = "stay"
+w1.on_second_launch()
+check("asked once", len(FakeBox.instances), 1)
+check("'use this window' opens nothing", len(mw.MainWindow.windows), 1)
+
+FakeBox.instances.clear()
+FakeBox.pick = "open"
+w1.on_second_launch()
+check("'open another window' opens exactly one",
+      len(mw.MainWindow.windows), 2)
+mw.MainWindow.windows[-1].close()
+
+FakeBox.instances.clear()
+FakeBox.pick = "stay"
+FakeBox.reentrant = True
+w1.on_second_launch()
+check("a burst of launches asks once, not once per click",
+      len(FakeBox.instances), 1)
+
+
+section("The last window out stops the queue")
+w1.close()
+check("no windows left", len(mw.MainWindow.windows), 0)
+check("the download was paused so it can resume", job.state, "paused")
+
+
+section("Two real processes")
+# Give up the socket first, or the child cannot claim it.
+first._server.close()                                       # noqa: SLF001
+
+LOG = _SANDBOX / "launches.log"
+env = dict(os.environ, PYTHONIOENCODING="utf-8")
+server = subprocess.Popen(
+    [sys.executable, __file__, "--serve", str(LOG)],
+    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+try:
+    for _ in range(100):                                    # up to 10 seconds
+        if LOG.is_file():
+            break
+        time.sleep(0.1)
+    check("the first process is listening", LOG.is_file(), True)
+
+    codes = [subprocess.call([sys.executable, __file__, "--launch"],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, env=env)
+             for _ in range(3)]
+    check("three more launches all hand over and exit cleanly",
+          codes, [0, 0, 0])
+
+    for _ in range(50):
+        if LOG.read_text(encoding="utf-8").count("launch") == 3:
+            break
+        time.sleep(0.1)
+    check("all three arrived",
+          LOG.read_text(encoding="utf-8").count("launch"), 3)
+    check("the first process is still running", server.poll(), None)
+finally:
+    server.terminate()
+    server.wait(timeout=10)
+
+print("\n" + "=" * 62)
+if FAILED:
+    print(f"{len(FAILED)} FAILED: " + "; ".join(FAILED))
+    raise SystemExit(1)
+print("All window checks passed.")

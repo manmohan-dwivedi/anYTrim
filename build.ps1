@@ -77,7 +77,7 @@ function Invoke-SignFile([string]$path) {
     $args += $path
   } else {
     Write-Host "  -Sign given but no certificate configured." -ForegroundColor Yellow
-    Write-Host "  Set ANYTRIM_SIGN_THUMBPRINT or ANYTRIM_SIGN_PFX - see docs/CODE-SIGNING.md" -ForegroundColor Yellow
+    Write-Host "  Set ANYTRIM_SIGN_THUMBPRINT (a cert in your store) or ANYTRIM_SIGN_PFX (a file)." -ForegroundColor Yellow
     return
   }
 
@@ -148,6 +148,10 @@ $args = @(
   # optional. PyInstaller currently finds it anyway, but naming it means a
   # future version cannot silently drop sound from the packaged build.
   "--hidden-import", "PySide6.QtMultimedia",
+  # QtNetwork carries the single-instance socket. PyInstaller finds it on
+  # its own, but it is cheap insurance against an exclude-module above
+  # growing a sibling that takes it out.
+  "--hidden-import", "PySide6.QtNetwork",
   "--version-file", $versionFile,
   # The icon and the header mark. Resolved at runtime through
   # anytrim/ui/resources.py, which knows about PyInstaller's unpack dir.

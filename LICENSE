@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 YTGrab contributors
+Copyright (c) 2026 anYTrim contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -25,7 +25,7 @@ SOFTWARE.
 Third-party components
 ----------------------
 
-YTGrab's own source is MIT. It does not link against or embed the tools it
+anYTrim's own source is MIT. It does not link against or embed the tools it
 drives — it runs them as separate programs — so their licences apply to those
 programs, not to this code:
 

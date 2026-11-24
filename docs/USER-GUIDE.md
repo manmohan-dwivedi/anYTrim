@@ -68,10 +68,9 @@ button. Click it.
 > Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
 > ```
 >
-> [docs/CODE-SIGNING.md](CODE-SIGNING.md) explains the whole thing,
-> including what it would take to remove the warning. Never disable
-> SmartScreen or add antivirus exclusions to install something — that is
-> worse advice than the warning itself.
+> Never disable SmartScreen, and never add an antivirus exclusion, to
+> install something — including this. That is worse advice than the
+> warning itself. Check the checksum, or build from source.
 
 ### Step 3 — Choose how to install it
 
@@ -106,6 +105,17 @@ you if anything is still missing.
 ### Step 5 — Open it
 
 Paste a link, press **Fetch details**, and you are going.
+
+> [!TIP]
+> **One app, however many times you click the icon.** The first launch can
+> take a couple of seconds, and clicking again while you wait is the
+> natural thing to do. anYTrim will not start a second copy for it — the
+> window you are already waiting for comes to the front instead.
+>
+> If you genuinely want two windows side by side, click the icon again
+> once it is open and choose **Open another window**. Both windows share
+> one download queue, one history and one set of settings, so nothing gets
+> counted twice and nothing overwrites anything.
 
 ---
 

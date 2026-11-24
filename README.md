@@ -110,9 +110,9 @@ this in PowerShell and compare it with the hash on the release page:
 Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
 ```
 
-The full explanation, including what it would take to remove the warning, is
-in [docs/CODE-SIGNING.md](docs/CODE-SIGNING.md). You can also build the app
-yourself from source and trust nothing at all.
+You can also skip the installer entirely and build the app yourself from
+source — [CONTRIBUTING.md](CONTRIBUTING.md) has the two-command setup, and
+then you are trusting no binary but your own.
 
 </details>
 
@@ -511,11 +511,30 @@ appears in the documentation.
 
 ```powershell
 .venv\Scripts\python.exe tests\test_core.py
+.venv\Scripts\python.exe tests\test_windows.py
 ```
 
-76 checks covering timestamps, clip layout and overlap, stream ranking,
-selector construction, per-link settings, the history lifecycle and colour
-contrast ratios. No network, no GUI, no media files.
+**76 core checks** covering timestamps, clip layout and overlap, stream
+ranking, selector construction, per-link settings, the history lifecycle
+and colour contrast ratios. No network, no GUI, no media files — they run
+in about a second.
+
+**27 window checks** covering the single-instance guard, windows sharing
+one queue and one history, and the handover between two real processes.
+These build actual widgets offscreen, so they need PySide6 and take a few
+seconds.
+
+### Code of conduct
+
+Short version: **be straightforward about the code, and kind about the
+person.** Review the diff, not the author. Assume the person on the other
+end is trying — they usually are.
+
+Harassment, personal attacks and discriminatory behaviour are not
+tolerated, and there is a private route for reporting them that no other
+contributor can read.
+
+🤝 **[Read the code of conduct →](CODE_OF_CONDUCT.md)**
 
 ---
 
@@ -528,9 +547,8 @@ contrast ratios. No network, no GUI, no media files.
 | [**Architecture**](docs/ARCHITECTURE.md) | How it's built and why |
 | [**Limitations**](docs/LIMITATIONS.md) | Honest list of constraints and bottlenecks |
 | [**Claude automation**](docs/CLAUDE-AUTOMATION.md) | CLI reference and skill setup |
-| [**Code signing**](docs/CODE-SIGNING.md) | Why SmartScreen warns, and what fixes it |
 | [**Contributing**](CONTRIBUTING.md) | Setup, structure, the non-negotiables |
-| [**Donations**](docs/DONATIONS.md) | How the funding links are wired |
+| [**Code of conduct**](CODE_OF_CONDUCT.md) | What is expected of everyone here |
 
 ---
 

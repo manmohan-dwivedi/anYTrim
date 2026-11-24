@@ -94,6 +94,14 @@ class QueuePage(QWidget):
         manager.removed.connect(self._on_removed)
         manager.counts_changed.connect(self.refresh_header)
 
+        # Rows are normally built from the 'added' signal, which has already
+        # fired for anything in flight by the time a second window is
+        # opened. Catch up on those, or the new window would show an empty
+        # queue while downloads were plainly running.
+        for jid in list(manager.jobs):
+            self._on_added(jid)
+        self.refresh_header()
+
     # ------------------------------------------------------------- rows
     def _on_added(self, jid: str) -> None:
         job = self.manager.jobs.get(jid)
