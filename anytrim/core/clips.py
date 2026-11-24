@@ -155,6 +155,48 @@ class ClipRange:
         return max(0.0, self.start - self.actual_start)
 
 
+# The clip list is capped so one video cannot queue an unbounded number of
+# ffmpeg runs. 20 is generous for the "pull highlights out of a long
+# recording" case this is built for.
+MAX_CLIPS = 20
+
+
+def sequential_ranges(begin: float, span: float, count: int,
+                      duration: float | None,
+                      limit: int = MAX_CLIPS) -> tuple[list[ClipRange], str]:
+    """Lay out back-to-back clips of *span* seconds starting at *begin*.
+
+    Returns ``(ranges, note)``. ``ranges`` is empty when nothing can be laid
+    out at all, and ``note`` then says why; when only some of the requested
+    clips fit, the list is trimmed and ``note`` says by how much. An empty
+    note means the request was satisfied exactly.
+
+    *duration* may be None — a video whose length has not been probed yet.
+    Nothing is clamped in that case, so callers that care (the GUI does)
+    should wait for a real duration before offering this.
+    """
+    span = max(0.05, float(span))
+    begin = max(0.0, float(begin))
+    want = max(1, min(int(limit), int(count)))
+    note = ""
+
+    if duration:
+        if begin >= duration:
+            return [], ("the first clip already starts at the end of the "
+                        "video")
+        fits = int((duration - begin) // span)
+        if fits < 1:
+            return [], (f"{format_timestamp(span)} does not fit after "
+                        f"{format_timestamp(begin)}")
+        if fits < want:
+            note = (f"only {fits} × {format_timestamp(span)} fit from "
+                    f"{format_timestamp(begin)}")
+            want = fits
+
+    return ([ClipRange(begin + i * span, begin + (i + 1) * span)
+             for i in range(want)], note)
+
+
 @dataclass
 class ClipPlan:
     """Everything needed to cut one video into N clips."""

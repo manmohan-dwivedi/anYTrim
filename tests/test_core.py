@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from anytrim.core import clips as C                              # noqa: E402
-from anytrim.core.clips import ClipPlan, ClipRange               # noqa: E402
+from anytrim.core.clips import MAX_CLIPS, ClipPlan, ClipRange, sequential_ranges               # noqa: E402
 from anytrim.core.downloader import (                            # noqa: E402
     DownloadRequest, build_command, limit_rate_bytes,
 )
@@ -234,6 +234,45 @@ for pal_name, pal in (("dark", DARK), ("light", LIGHT)):
           _ratio(pal.disabled, pal.surface) < _ratio(pal.faint, pal.surface))
 
 # --------------------------------------------------------------------------
+section("Sequential clip layout")
+
+# The happy path: ten 45-second clips, back to back, inside a long video.
+_r, _note = sequential_ranges(begin=0.0, span=45, count=10, duration=4092.0)
+check("lays out the requested count", len(_r) == 10)
+check("clips are back to back", _r[0].end == _r[1].start == 45.0)
+check("exact fit says nothing", _note == "")
+
+# Not enough room left: trim to what fits and SAY so, rather than silently
+# producing a different number of clips than was asked for.
+_r, _note = sequential_ranges(begin=4000.0, span=45, count=10, duration=4092.0)
+check("trims to what fits", len(_r) == 2)
+check("trimming is explained", "fit" in _note)
+check("last clip stays inside the video", _r[-1].end <= 4092.0)
+
+# No room at all: refuse with a reason, never an empty silent no-op.
+_r, _note = sequential_ranges(begin=4091.0, span=45, count=10, duration=4092.0)
+check("refuses when nothing fits", _r == [])
+check("refusal carries a reason", bool(_note))
+
+_r, _note = sequential_ranges(begin=9999.0, span=10, count=3, duration=4092.0)
+check("refuses past the end", _r == [] and bool(_note))
+
+# Guard rails.
+check("count is capped at MAX_CLIPS",
+      len(sequential_ranges(0.0, 1, 999, 100000.0)[0]) == MAX_CLIPS)
+check("count of zero still yields one clip",
+      len(sequential_ranges(0.0, 10, 0, 1000.0)[0]) == 1)
+check("negative begin is clamped to zero",
+      sequential_ranges(-50.0, 10, 2, 1000.0)[0][0].start == 0.0)
+check("zero span does not divide by zero",
+      len(sequential_ranges(0.0, 0, 3, 1000.0)[0]) == 3)
+
+# An unprobed video has no length to fit against, so nothing is clamped.
+# The GUI refuses to call this until a duration is known; see clips.py.
+check("unknown duration lays out unclamped",
+      len(sequential_ranges(0.0, 45, 10, None)[0]) == 10)
+
+
 section("Misc")
 
 check("human_size", human_size(1536) == "1.5 KB" and human_size(0) == "—")

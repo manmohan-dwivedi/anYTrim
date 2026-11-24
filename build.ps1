@@ -31,6 +31,66 @@ if (-not (Test-Path -LiteralPath $venvPy)) {
   exit 1
 }
 
+# ---------------------------------------------------------------------------
+# Authenticode signing.
+#
+# An unsigned installer makes SmartScreen say "unknown publisher", and that
+# scares people off far more effectively than any wording in a README. The
+# only real fix is a certificate; this wires one in when it exists and gets
+# out of the way when it does not, so an ordinary contributor's build is
+# never blocked by a secret they do not have.
+# ---------------------------------------------------------------------------
+function Find-SignTool {
+  $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  # The Windows SDK installs a per-architecture copy under a versioned path.
+  $roots = @("${env:ProgramFiles(x86)}\Windows Kits\10\bin",
+             "$env:ProgramFiles\Windows Kits\10\bin")
+  foreach ($r in $roots) {
+    if (-not (Test-Path -LiteralPath $r)) { continue }
+    $hit = Get-ChildItem $r -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+           Where-Object { $_.FullName -match '\\x64\\' } |
+           Sort-Object FullName -Descending | Select-Object -First 1
+    if ($hit) { return $hit.FullName }
+  }
+  return $null
+}
+
+function Invoke-SignFile([string]$path) {
+  if (-not $Sign) { return }
+  if (-not (Test-Path -LiteralPath $path)) { return }
+
+  $signtool = Find-SignTool
+  if (-not $signtool) {
+    Write-Host "  signtool.exe not found - install the Windows SDK" -ForegroundColor Yellow
+    return
+  }
+
+  $common = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", $TimestampUrl, "/v")
+  if ($SignThumbprint) {
+    $args = $common + @("/sha1", $SignThumbprint, $path)
+  } elseif ($SignPfx) {
+    $args = $common + @("/f", $SignPfx)
+    if ($env:ANYTRIM_SIGN_PFX_PASSWORD) {
+      $args += @("/p", $env:ANYTRIM_SIGN_PFX_PASSWORD)
+    }
+    $args += $path
+  } else {
+    Write-Host "  -Sign given but no certificate configured." -ForegroundColor Yellow
+    Write-Host "  Set ANYTRIM_SIGN_THUMBPRINT or ANYTRIM_SIGN_PFX - see docs/CODE-SIGNING.md" -ForegroundColor Yellow
+    return
+  }
+
+  & $signtool @args | Out-Null
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "  signed: $(Split-Path -Leaf $path)" -ForegroundColor Green
+  } else {
+    # Deliberately not fatal: a signing outage should not destroy a build
+    # that is otherwise good. The warning is loud enough to notice.
+    Write-Host "  SIGNING FAILED for $(Split-Path -Leaf $path)" -ForegroundColor Red
+  }
+}
+
 if ($Clean) {
   Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 }
@@ -131,6 +191,8 @@ if ($Portable) {
   }
 }
 
+Invoke-SignFile (Join-Path $outDir "anYTrim.exe")
+
 $size = [math]::Round(
   ((Get-ChildItem -LiteralPath $outDir -Recurse -File |
     Measure-Object Length -Sum).Sum / 1MB), 1)
@@ -166,5 +228,13 @@ if ($Installer) {
   if (Test-Path -LiteralPath $setup) {
     $mb = [math]::Round((Get-Item -LiteralPath $setup).Length / 1MB, 1)
     Write-Host "`nInstaller: $setup  ($mb MB)" -ForegroundColor Green
+
+    # Until the installer is signed, this hash is the only way a cautious
+    # user can check that what they downloaded is what was built. Attach it
+    # to the release.
+    $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+    $sumFile = Join-Path $root "dist\anYTrim-Setup-$version.exe.sha256"
+    "$hash *anYTrim-Setup-$version.exe" | Out-File $sumFile -Encoding ascii
+    Write-Host "SHA-256:   $hash" -ForegroundColor Gray
   }
 }

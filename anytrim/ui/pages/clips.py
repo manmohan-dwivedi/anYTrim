@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...core import clips as C
-from ...core.clips import ClipPlan, ClipRange
+from ...core.clips import MAX_CLIPS, ClipPlan, ClipRange
 from ...core.formats import CODEC_PREFS, QUALITY_PRESETS, FormatChoice
 from ...core.history import Entry, History
 from ...core.probe import MediaInfo
@@ -251,15 +251,15 @@ class ClipsPage(QWidget):
         self.gen_count.setValue(10)
         self.gen_count.setFixedWidth(62)
         row.addWidget(self.gen_count)
-        gen = QPushButton("Lay out")
-        gen.setObjectName("Ghost")
-        gen.setCursor(Qt.PointingHandCursor)
-        gen.setToolTip(
+        self.gen_btn = QPushButton("Lay out")
+        self.gen_btn.setObjectName("Ghost")
+        self.gen_btn.setCursor(Qt.PointingHandCursor)
+        self.gen_btn.setToolTip(
             "Replace the clip list with back-to-back clips of that length, "
             "starting from the first clip's IN point."
         )
-        gen.clicked.connect(self._generate_sequential)
-        row.addWidget(gen)
+        self.gen_btn.clicked.connect(self._generate_sequential)
+        row.addWidget(self.gen_btn)
 
         row.addSpacing(6)
         self.snap_btn = QPushButton("Check keyframes")
@@ -708,36 +708,49 @@ class ClipsPage(QWidget):
         self._sync_all()
         self._queue_thumbs()
 
+    def _note(self, text: str) -> None:
+        """Set the status line AND make sure the user can actually see it.
+
+        This row sits above the timeline, so on a short window it is often
+        scrolled out of view. A refusal printed where nobody is looking is
+        indistinguishable from a button that did nothing.
+        """
+        self.note_lab.setText(text)
+        if text:
+            self.scroll.ensureWidgetVisible(self.note_lab, 0, 40)
+
     def _generate_sequential(self) -> None:
         """'45 s x 10' -> ten back-to-back 45-second clips."""
-        span = float(self.gen_len.value())
-        want = int(self.gen_count.value())
-        dur = self.plan.duration or 0.0
-        begin = self.plan.ranges[0].start if self.plan.ranges else 0.0
+        # Guard, not decoration. The duration arrives from a background
+        # ffprobe, and laying clips out before it lands used to "work" and
+        # then be silently wrecked: _on_duration clamps every range into the
+        # real length, collapsing the whole set. That race is exactly why
+        # this button felt like it worked only sometimes.
+        if not self.plan.title:
+            self._note("Load a video first.")
+            return
+        if not self.plan.duration:
+            self._note("Still reading the video's length — try again in a "
+                       "moment.")
+            return
 
-        if dur:
-            room = max(0.0, dur - begin)
-            fits = int(room // span)
-            if fits < 1:
-                self.note_lab.setText(
-                    f"{C.format_timestamp(span)} does not fit after "
-                    f"{C.format_timestamp(begin)}")
-                return
-            if fits < want:
-                self.note_lab.setText(
-                    f"Only {fits} × {C.format_timestamp(span)} fit from "
-                    f"{C.format_timestamp(begin)}")
-                want = fits
-            else:
-                self.note_lab.setText("")
-        want = max(1, min(MAX_CLIPS, want))
+        ranges, note = C.sequential_ranges(
+            begin=self.plan.ranges[0].start if self.plan.ranges else 0.0,
+            span=self.gen_len.value(),
+            count=self.gen_count.value(),
+            duration=self.plan.duration,
+            limit=MAX_CLIPS,
+        )
+        if not ranges:
+            self._note(f"Cannot lay these out — {note}.")
+            return
 
-        self.plan.ranges = [
-            ClipRange(begin + i * span, begin + (i + 1) * span)
-            for i in range(want)
-        ]
+        n = len(ranges)
+        self._note(f"Laid out {n} clip{'s' if n != 1 else ''}"
+                   + (f" — {note}." if note else "."))
+        self.plan.ranges = ranges
         self.count.blockSignals(True)
-        self.count.setValue(want)
+        self.count.setValue(len(ranges))
         self.count.blockSignals(False)
         self.timeline.set_current(0)
         self._sync_all()
@@ -809,6 +822,7 @@ class ClipsPage(QWidget):
             self.out_lab.setText("Load a video to start clipping")
             self.create_btn.setEnabled(False)
             self.play_btn.setEnabled(False)
+            self.gen_btn.setEnabled(False)
             return
         self.out_lab.setText(
             f"{n} clip{'s' if n != 1 else ''}  ·  {C.format_timestamp(total)} "
@@ -818,6 +832,14 @@ class ClipsPage(QWidget):
         self.create_btn.setText(
             f"Create {n} clip{'s' if n != 1 else ''}" if n else "Create clips")
         self.snap_btn.setEnabled(self.plan.is_local and n > 0)
+        # Only offer "Lay out" once the length is known: without it the
+        # generator has nothing to fit the clips into.
+        ready = bool(self.plan.duration)
+        self.gen_btn.setEnabled(ready)
+        self.gen_btn.setToolTip(
+            "Replace the clip list with back-to-back clips of that length, "
+            "starting from the first clip's IN point."
+            if ready else "Waiting for the video's length…")
         self.play_btn.setEnabled(bool(self.preview_source) and n > 0)
 
     def _select_row(self, index: int) -> None:
