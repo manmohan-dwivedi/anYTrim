@@ -143,7 +143,7 @@ So, in order of impact:
 | **Instagram Reels** | 1080×1920, H.264 | Compresses hard; start from the best source |
 | **TikTok** | 1080×1920, H.264 | Compresses hardest of all |
 | **X / Twitter** | 1080p, H.264, mp4 | Strict limits; 1080p is effectively the cap |
-| **Twitch / Kick VOD** | Whatever you streamed | Your encoder settings matter more than the file |
+| **Twitch VOD** | Whatever you streamed | Your encoder settings matter more than the file |
 | **Discord** | 720p–1080p H.264 | Upload size limits bite first |
 
 Anything requiring vertical reframing or captions **will** be re-encoded —
