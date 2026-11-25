@@ -98,13 +98,30 @@ That's it. You're done.
 
 No. That warning appears for **every** new app that hasn't paid for a code
 signing certificate, which costs a few hundred dollars a year. It is not a
-virus warning — it means "Microsoft hasn't seen this file before".
+virus warning — "unknown publisher" means exactly that: Microsoft hasn't
+been told who published the file.
 
-To continue: click **More info**, then **Run anyway**.
-[The user guide walks through it with screenshots](docs/USER-GUIDE.md#3-installing-anytrim).
+**1. Run the installer and you'll see this:**
 
-If you'd rather check first, every release publishes a SHA-256 checksum. Run
-this in PowerShell and compare it with the hash on the release page:
+<img src="docs/images/install-1-smartscreen.png" alt="The Windows SmartScreen dialog reading Windows protected your PC" width="420">
+
+**2. Click _More info_, then _Run anyway_:**
+
+<img src="docs/images/install-2-more-info.png" alt="The same dialog expanded, showing the app name and a Run anyway button" width="420">
+
+**3. Choose _Just me_ — it needs no administrator password:**
+
+<img src="docs/images/install-3-mode.png" alt="The installer asking whether to install for this user or for everyone" width="420">
+
+Install for everyone only on a shared computer.
+
+> **Never** switch SmartScreen off, and never add an antivirus exclusion, to
+> install something — including this. That's worse advice than the warning
+> you're trying to get past.
+
+If you'd rather check the file is genuine first, every release publishes a
+SHA-256 checksum. Run this in PowerShell and compare it with the hash on the
+release page:
 
 ```powershell
 Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
