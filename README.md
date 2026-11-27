@@ -29,7 +29,7 @@ source, in seconds, on any laptop.**
 [![Licence](https://img.shields.io/badge/licence-MIT-5b8cff?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-install-in-three-steps)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-76%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-103%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -485,7 +485,7 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          76 checks, no network, no media files
+tests/          103 checks, no network, no media files
 ```
 
 ### The two rules
