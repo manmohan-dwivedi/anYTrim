@@ -88,7 +88,10 @@ def probe(tools: Toolchain, url: str, cookies_browser: str = "",
     args = ["-J", "--no-playlist"]
     if cookies_browser:
         args += ["--cookies-from-browser", cookies_browser]
-    args.append(url)
+    # "--" ends option parsing: a pasted string beginning with "-" is a
+    # bad URL, never an option. Without it, "--exec <command>" pasted into
+    # the URL box is obeyed rather than rejected.
+    args += ["--", url]
 
     data = _run_json(tools, args, timeout)
 
@@ -127,7 +130,7 @@ def probe_playlist(tools: Toolchain, url: str, cookies_browser: str = "",
            "--playlist-end", str(limit)]
     if cookies_browser:
         cmd += ["--cookies-from-browser", cookies_browser]
-    cmd.append(url)
+    cmd += ["--", url]
 
     try:
         proc = subprocess.run(

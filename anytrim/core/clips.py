@@ -330,8 +330,3 @@ def local_cut_args(tools: Toolchain, source: str, out_path: str,
         "-map_chapters", "-1",
         out_path,
     ]
-
-
-
-    """yt-dlp --download-sections value for a remote clip."""
-    return f"*{start:.3f}-{end:.3f}"

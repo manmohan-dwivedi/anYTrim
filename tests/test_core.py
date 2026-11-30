@@ -152,6 +152,15 @@ check("speed 0 on a link means unlimited, not 'use global'",
 check("--no-simulate present (--print implies --simulate)", "--no-simulate" in plain)
 check("--no-quiet present (--print also implies --quiet)", "--no-quiet" in plain)
 
+# A pasted string starting with "-" must reach yt-dlp as a bad URL, never
+# as an option: --exec would otherwise run whatever was pasted.
+check("the URL is last", plain[-1] == "https://x")
+check("'--' ends option parsing before it", plain[-2] == "--")
+nasty = build_command(tools, st, DownloadRequest(
+    "--exec=calc.exe", "bv*+ba", "both"))
+check("a hostile 'URL' sits after the '--'",
+      nasty.index("--") == len(nasty) - 2 and nasty[-1] == "--exec=calc.exe")
+
 sect = build_command(tools, st, DownloadRequest(
     "https://x", "bv*+ba", "both", section=(10.0, 25.0)))
 check("sections request a range",

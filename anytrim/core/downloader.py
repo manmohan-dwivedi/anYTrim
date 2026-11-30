@@ -215,7 +215,9 @@ def build_command(tools: Toolchain, st: Settings, req: DownloadRequest) -> list[
     if st.embed_subs and req.mode != "audio":
         cmd += ["--embed-subs", "--sub-langs", st.sub_langs or "en.*"]
 
-    cmd.append(req.url)
+    # See probe.py: "--" ends option parsing, so a pasted string that
+    # starts with "-" fails as a URL instead of running as an option.
+    cmd += ["--", req.url]
     return cmd
 
 

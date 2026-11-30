@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, fields
@@ -128,6 +129,9 @@ class History:
     def __init__(self, path: Path = HISTORY_PATH):
         self.path = path
         self.entries: list[Entry] = []
+        #: Empty when the last save worked. The history page shows it, so a
+        #: failed write is visible rather than discovered at next restart.
+        self.save_error = ""
         self.load()
 
     # -- io ---------------------------------------------------------------
@@ -155,8 +159,14 @@ class History:
                 encoding="utf-8",
             )
             os.replace(tmp, self.path)     # atomic on Windows and POSIX
-        except OSError:
-            pass
+            self.save_error = ""
+        except OSError as exc:
+            # A full disk or a locked file must not crash a download, but
+            # it must not be silent either: the window still shows the
+            # history, so without this the user learns it was never saved
+            # at the next restart.
+            self.save_error = str(exc)
+            print(f"[history] could not save: {exc}", file=sys.stderr)
 
     # -- mutation ----------------------------------------------------------
     def add(self, entry: Entry) -> Entry:

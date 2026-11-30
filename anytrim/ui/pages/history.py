@@ -222,6 +222,9 @@ class HistoryPage(QWidget):
         bits = [f"{total} item{'s' if total != 1 else ''}"]
         if counts.get("missing"):
             bits.append(f"{counts['missing']} missing")
+        if self.history.save_error:
+            # Otherwise the list looks saved on screen and is not on disk.
+            bits.append("NOT BEING SAVED — see the log")
         self.head_lab.setText(
             "History  ·  " + "  ·  ".join(bits) if total else "History"
         )
