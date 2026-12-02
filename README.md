@@ -222,8 +222,9 @@ One click to download it again, same settings or new ones.
 
 A full **command line** with JSON output, for anyone who wants to script it.
 
-A ready-made [**Claude skill**](.claude/skills/anytrim/SKILL.md), so you can
-just ask: *"cut three clips from that recording."*
+Built so an **AI assistant can drive it** — the JSON output and the
+self-describing help are the whole interface. Just ask: *"cut three clips
+from that recording."*
 
 </td>
 </tr>

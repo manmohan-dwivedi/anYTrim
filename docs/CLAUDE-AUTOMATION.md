@@ -7,42 +7,16 @@ expect.
 
 ---
 
-## 1. Install the skill
+## 1. Nothing to set up
 
-A ready-made Claude skill lives in the repository at
-`.claude/skills/anytrim/SKILL.md`. It teaches Claude the commands, the
-output contract, and — importantly — the keyframe caveat, so it explains
-clipping honestly rather than guessing.
+Nothing to install. The CLI is self-describing: `anytrim --help` and
+`anytrim <command> --help` are written to be read by a model, and
+`anytrim info --json` reports the environment — which Python, which
+yt-dlp, whether FFmpeg is where it should be.
 
-### Option A — per-project (recommended while developing)
-
-Clone the repository and open it with Claude Code. The skill in
-`.claude/skills/` is picked up automatically for that project.
-
-```powershell
-git clone https://github.com/manmohan-dwivedi/anYTrim.git
-cd anytrim
-claude
-```
-
-### Option B — available everywhere
-
-Copy the skill into your user skills directory:
-
-```powershell
-$dest = "$env:USERPROFILE\.claude\skills\anytrim"
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item ".\.claude\skills\anytrim\SKILL.md" $dest -Force
-```
-
-Claude will then use it in any session. Confirm with `/skills` or by asking
-"what skills do you have for downloading video?"
-
-### Option C — no skill at all
-
-The CLI is self-describing. `anytrim --help` and `anytrim <command> --help`
-are written to be read by a model, and `anytrim info --json` reports the
-environment. Pointing Claude at this document is enough.
+Point the assistant at this document and it has everything it needs: the
+commands, the output contract, and — importantly — the keyframe caveat
+further down, so it explains clipping honestly rather than guessing.
 
 ---
 
