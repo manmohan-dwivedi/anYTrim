@@ -222,9 +222,8 @@ One click to download it again, same settings or new ones.
 
 A full **command line** with JSON output, for anyone who wants to script it.
 
-Built so an **AI assistant can drive it** — the JSON output and the
-self-describing help are the whole interface. Just ask: *"cut three clips
-from that recording."*
+A ready-made [**Claude skill**](docs/anytrim-skill.md), so you can just
+ask: *"cut three clips from that recording."*
 
 </td>
 </tr>
@@ -403,7 +402,8 @@ start time after keyframe snapping.
 
 ## 🤖 Use it with Claude
 
-anYTrim ships a Claude skill, so you can drive it in plain language:
+anYTrim ships a [Claude skill](docs/anytrim-skill.md), so you can drive it
+in plain language:
 
 > *"Grab the audio from this link, don't re-encode it."*
 >

@@ -7,18 +7,48 @@ expect.
 
 ---
 
-## 1. Nothing to set up
+## 1. Install the skill
 
-Nothing to install. The CLI is self-describing: `anytrim --help` and
-`anytrim <command> --help` are written to be read by a model, and
-`anytrim info --json` reports the environment — which Python, which
-yt-dlp, whether FFmpeg is where it should be.
+The skill lives at [`docs/anytrim-skill.md`](anytrim-skill.md). It teaches
+Claude the commands, the output contract, and — importantly — the keyframe
+caveat, so it explains clipping honestly rather than guessing.
 
-Point the assistant at this document and it has everything it needs: the
-commands, the output contract, and — importantly — the keyframe caveat
-further down, so it explains clipping honestly rather than guessing.
+### Option A - available everywhere (recommended)
+
+Copy it into your user skills directory, and Claude uses it in every
+session:
+
+```powershell
+$dest = "$env:USERPROFILE\.claude\skills\anytrim"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Invoke-WebRequest `
+  "https://raw.githubusercontent.com/manmohan-dwivedi/anYTrim/main/docs/anytrim-skill.md" `
+  -OutFile "$dest\SKILL.md"
+```
+
+From a checkout instead:
+
+```powershell
+Copy-Item ".\docs\anytrim-skill.md" "$dest\SKILL.md" -Force
+```
+
+Confirm with `/skills`, or by asking *"what skills do you have for
+downloading video?"*
+
+### Option B - one project only
+
+Put the same file at `.claude/skills/anytrim/SKILL.md` inside whichever
+project you want it in. It is picked up automatically for that project
+and nowhere else.
+
+### Option C - no skill at all
+
+The CLI is self-describing. `anytrim --help` and `anytrim <command> --help`
+are written to be read by a model, and `anytrim info --json` reports the
+environment. Pointing Claude at this document is enough.
 
 ---
+
 
 ## 2. Make the command reachable
 
