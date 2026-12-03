@@ -636,9 +636,18 @@ If you make something with it, I'd genuinely like to hear about it.
 ## ⚖️ Licence
 
 anYTrim's own source is **[MIT](LICENSE)** — use it, fork it, sell it, no
-strings. It drives but does not redistribute yt-dlp (Unlicense), FFmpeg
-(LGPL/GPL) and Qt for Python (LGPLv3); the installer fetches those from
-their own publishers.
+strings.
+
+It **bundles** Qt for Python (PySide6), under the LGPLv3. The build is
+one-folder on purpose, so the Qt libraries sit beside the executable and
+you can replace them with your own.
+
+It **drives but does not redistribute** yt-dlp (Unlicense) and FFmpeg
+(the GPL build) — setup fetches those from their own publishers onto your
+machine, and they run as separate processes.
+
+Full detail, and what changes if you redistribute a build of your own, is
+in **[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)**.
 
 ### A note on what you download
 
