@@ -18,7 +18,7 @@ source, in seconds, on any laptop.**
   <img src="https://img.shields.io/badge/♥%20%20Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project" height="46">
 </a>
 
-**`anYTrim-Setup-1.0.2.exe`** · 40 MB · free forever · no account, no ads, no watermark
+**`anYTrim-Setup-1.0.3.exe`** · 40 MB · free forever · no account, no ads, no watermark
 <br>
 <sub>Windows 10 or 11. Nothing else to install — setup fetches what it needs.</sub>
 
@@ -82,7 +82,7 @@ limit and no "pro" tier.
 
 </div>
 
-**1.** Download `anYTrim-Setup-1.0.2.exe` from that page.
+**1.** Download `anYTrim-Setup-1.0.3.exe` from that page.
 
 **2.** Double-click it. Click **Next** a few times. It installs in seconds and
 asks for no admin password.
@@ -124,7 +124,7 @@ SHA-256 checksum. Run this in PowerShell and compare it with the hash on the
 release page:
 
 ```powershell
-Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
+Get-FileHash .\anYTrim-Setup-1.0.3.exe -Algorithm SHA256
 ```
 
 You can also skip the installer entirely and build the app yourself from
