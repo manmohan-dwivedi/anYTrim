@@ -5,7 +5,7 @@
   one-file builds unpack ~150 MB of Qt to a temp dir on every launch, which
   makes startup slow and trips some antivirus heuristics.
 
-  Optionally copies yt-dlp.exe and ffmpeg.exe in beside the app, which makes
+  Optionally copies yt-dlp.exe, ffmpeg.exe and deno.exe in beside the app, which makes
   the folder fully portable -- anYTrim looks for binaries next to itself first.
 
   With -Installer it then compiles installer\anYTrim.iss into a single
@@ -16,7 +16,7 @@
         powershell -ExecutionPolicy Bypass -File build.ps1 -Installer
 #>
 param(
-  [switch]$Portable,   # bundle yt-dlp.exe + ffmpeg.exe into the output folder
+  [switch]$Portable,   # bundle yt-dlp + ffmpeg + deno into the output folder
   [switch]$Installer,  # also build dist\anYTrim-Setup-<version>.exe
   [switch]$Clean
 )
@@ -180,7 +180,7 @@ $outDir = Join-Path $root "dist\anYTrim"
 
 if ($Portable) {
   Write-Host "Bundling external tools..." -ForegroundColor Cyan
-  foreach ($name in @("yt-dlp", "ffmpeg", "ffprobe")) {
+  foreach ($name in @("yt-dlp", "ffmpeg", "ffprobe", "deno")) {
     $src = (Get-Command $name -ErrorAction SilentlyContinue).Source
     if (-not $src) {
       $shim = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$name.exe"

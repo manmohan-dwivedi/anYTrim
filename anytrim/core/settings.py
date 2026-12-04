@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -73,12 +74,28 @@ class Settings:
         return cls()
 
     def save(self) -> None:
+        """Write the settings file, all of it or none of it.
+
+        `write_text` truncates before it writes, so a crash or a full disk
+        half way through leaves a file that `load` cannot parse -- and
+        `load` answers an unparseable file with defaults, silently. The
+        cost of the simple version is therefore every preference the user
+        ever set. Writing a temp file and renaming it means the real file
+        is either the old one or the new one, never a torn mixture; the
+        rename is atomic on Windows and POSIX alike. History already does
+        this, for the same reason.
+        """
+        tmp = CONFIG_PATH.with_suffix(".tmp")
         try:
-            CONFIG_PATH.write_text(
+            tmp.write_text(
                 json.dumps(asdict(self), indent=2), encoding="utf-8"
             )
-        except OSError:
-            pass
+            os.replace(tmp, CONFIG_PATH)
+        except OSError as exc:
+            # Silence here is how a read-only profile or a full disk turns
+            # into "it keeps forgetting my settings" with nothing to go on.
+            print(f"[settings] could not save: {exc}", file=sys.stderr)
+            tmp.unlink(missing_ok=True)
 
     # yt-dlp's --limit-rate wants bytes per second. 1 Mbps = 1e6 bits = 125000 B.
     def limit_rate_arg(self) -> str | None:

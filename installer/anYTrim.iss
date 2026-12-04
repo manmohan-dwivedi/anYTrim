@@ -7,7 +7,7 @@
 ; Design notes
 ;   * Per-user install by default, so no UAC prompt. Anyone who wants a
 ;     machine-wide install can elevate from the privileges dialog.
-;   * The external tools (yt-dlp, ffmpeg, ffprobe) are fetched during
+;   * The external tools (yt-dlp, ffmpeg, ffprobe, deno) are fetched during
 ;     installation by install-tools.ps1 and land in {app}, where anYTrim
 ;     looks before anywhere else. No PATH entry needed, no admin needed.
 ;     Python is not required at all — the .exe carries its own interpreter.
@@ -100,17 +100,18 @@ Name: "{autodesktop}\{#AppName}";      Filename: "{app}\{#AppExe}"; Tasks: deskt
 ; whatever is already on the machine, so a second install is quick.
 Filename: "powershell.exe"; \
     Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install-tools.ps1"" -Dest ""{app}"" -Quiet"; \
-    StatusMsg: "Downloading yt-dlp and FFmpeg (one-off, needs internet)..."; \
+    StatusMsg: "Downloading yt-dlp, FFmpeg and Deno (one-off, needs internet)..."; \
     Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; \
     Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Inno removes only what it installed. The tool binaries arrive afterwards,
-; so name them here or the folder is left behind holding ~180 MB.
+; so name them here or the folder is left behind holding ~300 MB.
 Type: files; Name: "{app}\yt-dlp.exe"
 Type: files; Name: "{app}\ffmpeg.exe"
 Type: files; Name: "{app}\ffprobe.exe"
+Type: files; Name: "{app}\deno.exe"
 Type: dirifempty; Name: "{app}\docs"
 Type: dirifempty; Name: "{app}"
 

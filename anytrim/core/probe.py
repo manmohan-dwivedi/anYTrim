@@ -40,6 +40,25 @@ class ProbeError(RuntimeError):
     """yt-dlp could not describe the URL. Message is yt-dlp's own stderr."""
 
 
+def _explain(stderr: str, detail: str) -> str:
+    """Turn yt-dlp's rawest failures into something a user can act on.
+
+    yt-dlp's last stderr line is usually the right thing to show -- it is
+    written for humans. The exception is an error that escaped from the
+    operating system, which names a path the user never chose and asks
+    nothing of them.
+    """
+    if "untrusted mount point" in stderr or "WinError 448" in stderr:
+        return (
+            "YouTube needs a JavaScript engine and yt-dlp could not start one. "
+            "A Node version manager on this PC (nvm4w or fnm) has put a link on "
+            "PATH that Windows refuses to follow. Open Settings -> Toolchain and "
+            "press 'Install missing tools': that installs Deno, which anYTrim "
+            "hands to yt-dlp directly."
+        )
+    return detail
+
+
 def _run_json(tools: Toolchain, args: list[str], timeout: int) -> dict:
     if not tools.ytdlp:
         raise ProbeError("yt-dlp was not found on this system.")
@@ -49,14 +68,16 @@ def _run_json(tools: Toolchain, args: list[str], timeout: int) -> dict:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=timeout, creationflags=CREATE_NO_WINDOW,
+            env=tools.child_env(),
         )
     except subprocess.TimeoutExpired:
         raise ProbeError(f"yt-dlp timed out after {timeout}s.") from None
 
     if proc.returncode != 0:
-        msg = (proc.stderr or "").strip().splitlines()
+        stderr = (proc.stderr or "").strip()
+        msg = stderr.splitlines()
         detail = msg[-1] if msg else f"yt-dlp exited {proc.returncode}"
-        raise ProbeError(detail)
+        raise ProbeError(_explain(stderr, detail))
 
     text = (proc.stdout or "").strip()
     if not text:
@@ -136,13 +157,15 @@ def probe_playlist(tools: Toolchain, url: str, cookies_browser: str = "",
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=timeout, creationflags=CREATE_NO_WINDOW,
+            env=tools.child_env(),
         )
     except subprocess.TimeoutExpired:
         raise ProbeError(f"yt-dlp timed out after {timeout}s.") from None
 
     if proc.returncode != 0:
-        lines = (proc.stderr or "").strip().splitlines()
-        raise ProbeError(lines[-1] if lines else "yt-dlp failed.")
+        stderr = (proc.stderr or "").strip()
+        lines = stderr.splitlines()
+        raise ProbeError(_explain(stderr, lines[-1] if lines else "yt-dlp failed."))
 
     try:
         data = json.loads(proc.stdout)

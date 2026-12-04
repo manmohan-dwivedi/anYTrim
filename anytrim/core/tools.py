@@ -31,6 +31,9 @@ def _winget_packages() -> Path:
     return Path(os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages"))
 
 
+DENO_GLOB = r"DenoLand.Deno*\**\deno.exe"
+
+
 def _app_dir() -> Path:
     """Directory to look in for a bundled binary.
 
@@ -96,19 +99,78 @@ def find_ffmpeg() -> str | None:
     return find_binary("ffmpeg", [r"*FFmpeg*\**\bin\ffmpeg.exe", r"*ffmpeg*\**\bin\ffmpeg.exe"])
 
 
+def find_jsruntime() -> str | None:
+    """Locate the JavaScript engine yt-dlp needs for YouTube.
+
+    YouTube now hands out a JavaScript challenge that must be executed
+    before a video's stream URLs can be worked out. yt-dlp runs it in a
+    real engine, and with none available every YouTube link fails -- so
+    this is a hard dependency of the thing anYTrim exists to do, not a
+    nicety.
+
+    Deno is the one anYTrim installs: a single binary, no package manager
+    behind it, and it refuses file and network access unless told
+    otherwise, which is what you want around a script fetched from a
+    video page.
+
+    `node` is deliberately not a candidate. It almost always arrives via a
+    version manager -- nvm4w, fnm -- which puts a *junction* on PATH, and
+    Windows 11 24H2 will not traverse a junction created by a
+    non-elevated process: the call fails with WinError 448, "the path
+    cannot be traversed because it contains an untrusted mount point".
+    Finding node here would only hand yt-dlp a path that explodes. yt-dlp
+    may still discover node on its own, which is what `child_env` below
+    is for.
+    """
+    return find_binary("deno", [DENO_GLOB])
+
+
 @dataclass(frozen=True)
 class Toolchain:
     ytdlp: str | None
     ffmpeg: str | None
+    # Defaulted so the two-argument form used by older callers and the
+    # tests keeps working; a missing engine breaks YouTube, not every site.
+    jsruntime: str | None = None
 
     @property
     def ok(self) -> bool:
         return bool(self.ytdlp)
 
     @property
+    def complete(self) -> bool:
+        """Everything installed, YouTube included.
+
+        Distinct from `ok`: without a JavaScript engine anYTrim still
+        downloads from every site that does not set a challenge, so a
+        missing engine greys out YouTube rather than the whole app.
+        """
+        return bool(self.ytdlp and self.ffmpeg and self.jsruntime)
+
+    @property
     def ffmpeg_dir(self) -> str | None:
         """Directory to hand yt-dlp via --ffmpeg-location."""
         return str(Path(self.ffmpeg).parent) if self.ffmpeg else None
+
+    def child_env(self) -> dict[str, str] | None:
+        """Environment for a yt-dlp subprocess, or None to inherit ours.
+
+        yt-dlp looks for its JavaScript engine on PATH and nowhere else,
+        so an engine sitting beside anYTrim.exe -- where install-tools.ps1
+        puts it, needing no PATH entry and no administrator -- would be
+        invisible to it. Putting that directory first means yt-dlp uses
+        the engine we installed rather than falling through to whatever
+        `node` the machine happens to expose.
+        """
+        if not self.jsruntime:
+            return None
+        directory = str(Path(self.jsruntime).parent)
+        env = dict(os.environ)
+        path = env.get("PATH", "")
+        if directory in path.split(os.pathsep):
+            return env
+        env["PATH"] = f"{directory}{os.pathsep}{path}" if path else directory
+        return env
 
     def version(self) -> str:
         if not self.ytdlp:
@@ -125,4 +187,5 @@ class Toolchain:
 
 
 def detect() -> Toolchain:
-    return Toolchain(ytdlp=find_ytdlp(), ffmpeg=find_ffmpeg())
+    return Toolchain(ytdlp=find_ytdlp(), ffmpeg=find_ffmpeg(),
+                     jsruntime=find_jsruntime())

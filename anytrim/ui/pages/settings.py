@@ -210,7 +210,7 @@ class SettingsPage(QWidget):
         # Held so a repair can rewrite them in place; a stale "not found"
         # after a successful install is worse than no panel at all.
         self.tool_labels: list[QLabel] = []
-        for _ in range(4):
+        for _ in range(5):
             lab = QLabel()
             lab.setObjectName("Mono")
             lab.setWordWrap(True)
@@ -226,7 +226,7 @@ class SettingsPage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(8)
         self.tools_btn = QPushButton(
-            "Install missing tools" if not (self.tools.ytdlp and self.tools.ffmpeg)
+            "Install missing tools" if not self.tools.complete
             else "Re-check / repair tools")
         self.tools_btn.setObjectName(
             "Primary" if not self.tools.ok else "Ghost")
@@ -243,6 +243,7 @@ class SettingsPage(QWidget):
         for lab, text in zip(self.tool_labels, (
             f"yt-dlp   {self.tools.ytdlp or 'not found'}",
             f"ffmpeg   {self.tools.ffmpeg or 'not found'}",
+            f"deno     {self.tools.jsruntime or 'not found'}",
             f"settings {CONFIG_PATH}",
             f"history  {HISTORY_PATH}",
         )):
@@ -258,7 +259,7 @@ class SettingsPage(QWidget):
 
         self.tools_btn.setEnabled(False)
         self.tools_status.setText(
-            "Downloading yt-dlp and FFmpeg… this can take a minute.")
+            "Downloading yt-dlp, FFmpeg and Deno… this can take a minute.")
 
         # QProcess rather than subprocess: no extra thread, and the UI keeps
         # repainting while ~80 MB of ffmpeg comes down.
@@ -275,13 +276,14 @@ class SettingsPage(QWidget):
         self.tools_btn.setEnabled(True)
         self._refresh_tool_labels()
         self.tools_changed.emit()
-        if self.tools.ytdlp and self.tools.ffmpeg:
+        if self.tools.complete:
             self.tools_status.setText(
-                "Done — yt-dlp and FFmpeg are ready. No restart needed.")
+                "Done — yt-dlp, FFmpeg and Deno are ready. No restart needed.")
         else:
             missing = ", ".join(
                 n for n, v in (("yt-dlp", self.tools.ytdlp),
-                               ("ffmpeg", self.tools.ffmpeg)) if not v)
+                               ("ffmpeg", self.tools.ffmpeg),
+                               ("deno", self.tools.jsruntime)) if not v)
             self.tools_status.setText(
                 f"Still missing: {missing}. See the log in %TEMP%"
                 "\\anYTrim-tools-install.log")

@@ -129,6 +129,10 @@ def cmd_info(args) -> int:
         "ok": tools.ok,
         "ytdlp": {"path": tools.ytdlp, "version": tools.version()},
         "ffmpeg": {"path": tools.ffmpeg, "found": bool(tools.ffmpeg)},
+        # YouTube sets a JavaScript challenge yt-dlp has to execute, so a
+        # missing engine is reported like any other absent tool.
+        "jsruntime": {"path": tools.jsruntime, "found": bool(tools.jsruntime)},
+        "complete": tools.complete,
         "download_dir": st.download_dir,
         "settings_file": str(CONFIG_PATH),
         "history_file": str(HISTORY_PATH),
@@ -139,6 +143,7 @@ def cmd_info(args) -> int:
     emit(payload, args.json, [
         f"yt-dlp       {tools.version()}  ({tools.ytdlp})",
         f"ffmpeg       {tools.ffmpeg or 'NOT FOUND'}",
+        f"deno         {tools.jsruntime or 'NOT FOUND (YouTube will fail)'}",
         f"downloads    {st.download_dir}",
         f"settings     {CONFIG_PATH}",
         f"history      {HISTORY_PATH}  ({len(hist.entries)} entries)",

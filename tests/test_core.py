@@ -12,12 +12,19 @@ against a 4K60 AV1 master during development.
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Point the settings and history files at a throwaway folder before any
+# anytrim module is imported: both work their path out at import time, so
+# setting this afterwards would be too late and the checks below would
+# write over the real profile.
+os.environ["APPDATA"] = tempfile.mkdtemp(prefix="anytrim_tests_")
 
 from anytrim.core import clips as C                              # noqa: E402
 from anytrim.core.clips import MAX_CLIPS, ClipPlan, ClipRange, sequential_ranges               # noqa: E402
@@ -280,6 +287,87 @@ check("zero span does not divide by zero",
 # The GUI refuses to call this until a duration is known; see clips.py.
 check("unknown duration lays out unclamped",
       len(sequential_ranges(0.0, 45, 10, None)[0]) == 10)
+
+
+section("JavaScript engine")
+
+# YouTube hands yt-dlp a JS challenge; without an engine every YouTube
+# link fails. These checks hold the two halves of the fix in place: that
+# anYTrim tells yt-dlp where its engine is, and that it never reports a
+# raw kernel error to somebody who cannot act on one.
+
+from anytrim.core.probe import _explain                           # noqa: E402
+
+check("no engine means no env override",
+      Toolchain("yt-dlp", "ffmpeg").child_env() is None)
+
+_env = Toolchain("yt-dlp", "ffmpeg", r"C:\AppsnYTrim\deno.exe").child_env()
+check("engine directory goes first on PATH",
+      _env is not None
+      and _env["PATH"].split(os.pathsep)[0] == r"C:\AppsnYTrim")
+check("the rest of PATH survives",
+      _env is not None
+      and _env["PATH"].split(os.pathsep)[1:] == os.environ["PATH"].split(os.pathsep))
+
+# Called once per probe and once per download, so a duplicate entry would
+# grow PATH without bound across a long session.
+_already = dict(os.environ, PATH=r"C:\AppsnYTrim" + os.pathsep + "C:\Windows")
+_saved = os.environ.get("PATH")
+os.environ["PATH"] = _already["PATH"]
+try:
+    _twice = Toolchain("yt-dlp", "ffmpeg", r"C:\AppsnYTrim\deno.exe").child_env()
+    check("an engine already on PATH is not added twice",
+          _twice is not None
+          and _twice["PATH"].split(os.pathsep).count(r"C:\AppsnYTrim") == 1)
+finally:
+    if _saved is not None:
+        os.environ["PATH"] = _saved
+
+check("ok ignores the engine, complete does not",
+      Toolchain("yt-dlp", "ffmpeg").ok
+      and not Toolchain("yt-dlp", "ffmpeg").complete
+      and Toolchain("yt-dlp", "ffmpeg", "deno").complete)
+
+_448 = ("ERROR: [WinError 448] The path cannot be traversed because it "
+        "contains an untrusted mount point: 'C:\nvm4w\nodejs'")
+check("a kernel mount-point error is explained, not echoed",
+      "JavaScript engine" in _explain(_448, _448) and "WinError" not in _explain(_448, _448))
+check("an ordinary yt-dlp error is passed straight through",
+      _explain("ERROR: Video unavailable", "ERROR: Video unavailable")
+      == "ERROR: Video unavailable")
+
+
+
+section("Settings file")
+
+# `load` answers an unparseable file with defaults and says nothing, so a
+# half-written file costs the user every preference they ever set. That is
+# only survivable if `save` can never leave one.
+
+from anytrim.core.settings import CONFIG_PATH                     # noqa: E402
+
+_s = Settings()
+_s.container = "mp4"
+_s.theme = "light"
+_s.download_dir = r"X:\somewhere"
+_s.save()
+
+check("settings are written", CONFIG_PATH.is_file())
+check("no temp file is left behind", not CONFIG_PATH.with_suffix(".tmp").exists())
+
+_back = Settings.load()
+check("settings round-trip",
+      _back.container == "mp4" and _back.theme == "light"
+      and _back.download_dir == r"X:\somewhere")
+
+import json as _json                                              # noqa: E402
+check("the failure note is not persisted",
+      "save_error" not in _json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+
+# The behaviour that makes the atomic write matter.
+CONFIG_PATH.write_text('{"container": "mp4"', encoding="utf-8")
+check("a truncated file falls back to defaults",
+      Settings.load().container == Settings().container)
 
 
 section("Misc")

@@ -106,24 +106,37 @@ class MainWindow(QMainWindow):
         fix and no reason to send someone to a terminal.
         """
         missing = [name for name, found in
-                   (("yt-dlp", self.tools.ytdlp), ("FFmpeg", self.tools.ffmpeg))
+                   (("yt-dlp", self.tools.ytdlp), ("FFmpeg", self.tools.ffmpeg),
+                    ("Deno", self.tools.jsruntime))
                    if not found]
         if not missing:
             self.download_page._say("")
             self.download_page.fetch_btn.setEnabled(True)
             return
 
-        what = " and ".join(missing)
-        verb = "were" if len(missing) > 1 else "was"
         if self.tools.ytdlp:
-            # ffmpeg alone is missing: fetching still works, but merging a
-            # separate video and audio stream will not, and nor will clips.
+            # yt-dlp is here, so fetching still works for most of the web.
+            # Each missing tool takes one part of the job with it, and the
+            # user cares about which part, not about the tool's name --
+            # hence a clause per tool rather than one list of names.
+            lost = []
+            if not self.tools.ffmpeg:
+                lost.append("FFmpeg is missing, so merging and clipping "
+                            "will fail")
+            if not self.tools.jsruntime:
+                lost.append("Deno is missing, so YouTube will fail — it "
+                            "hands out a JavaScript puzzle that needs a real "
+                            "engine to solve")
             self.download_page._say(
-                f"{what} {verb} not found — downloads that need merging, and all "
-                f"clipping, will fail. Settings → Toolchain → Install missing "
-                f"tools fixes it.", "warn")
+                "; ".join(lost) + ". Settings → Toolchain → Install "
+                "missing tools fixes it.", "warn")
             self.download_page.fetch_btn.setEnabled(True)
         else:
+            # "a and b and c" reads like a child wrote it; three or more
+            # names want commas.
+            what = (" and ".join(missing) if len(missing) < 3
+                    else ", ".join(missing[:-1]) + " and " + missing[-1])
+            verb = "were" if len(missing) > 1 else "was"
             self.download_page._say(
                 f"{what} {verb} not found, so nothing can be downloaded yet. "
                 f"Open Settings → Toolchain and press 'Install missing tools'.",

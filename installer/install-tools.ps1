@@ -1,5 +1,5 @@
 <#
-  install-tools.ps1 — put yt-dlp and FFmpeg where anYTrim can find them.
+  install-tools.ps1 — put yt-dlp, FFmpeg and Deno where anYTrim can find them.
 
   The setup program runs this automatically; you can also run it by hand at
   any time to repair or refresh a broken toolchain:
@@ -11,6 +11,13 @@
       yt-dlp.exe    resolves URLs to streams, downloads them, resumes
       ffmpeg.exe    merges video+audio, converts audio, cuts clips
       ffprobe.exe   reads durations, keyframes and stream details
+      deno.exe      runs the JavaScript challenge YouTube now requires
+
+  Deno is not optional. YouTube hands out a JavaScript puzzle that has to
+  be executed before a video's stream URLs can be worked out, and yt-dlp
+  needs a real engine to do it. With none installed, every YouTube link
+  fails. Deno is a single binary that sandboxes by default, which is the
+  right shape for running a script that came off a video page.
 
   Python is NOT needed. The packaged anYTrim.exe has its own interpreter
   frozen inside it; nothing on the machine has to provide one.
@@ -211,9 +218,60 @@ function Install-FFmpeg {
 }
 
 # ---------------------------------------------------------------------------
+# Deno - the JavaScript engine yt-dlp runs YouTube's challenge in. One .exe
+# inside a zip, so unpack it and lift the single file out.
+#
+# Node is not used as a fallback on purpose. It nearly always arrives via a
+# version manager (nvm4w, fnm) that puts a junction on PATH, and Windows 11
+# 24H2 refuses to traverse a junction a non-elevated process created -- the
+# call dies with WinError 448, "untrusted mount point", which is not
+# something a user can be asked to fix.
+# ---------------------------------------------------------------------------
+function Install-Deno {
+    $existing = Find-Tool 'deno'
+    if ($existing -and -not $Force) {
+        Say "  deno      already present  ($existing)" 'Green'
+        return $true
+    }
+
+    Say "  deno      downloading latest release, ~40 MB..." 'Yellow'
+    $work = Join-Path $env:TEMP ("anytrim-deno-{0}" -f $PID)
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    $zip = Join-Path $work 'deno.zip'
+    $url = 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip'
+
+    if (Get-File $url $zip) {
+        try {
+            Expand-Archive -LiteralPath $zip -DestinationPath $work -Force
+            $hit = Get-ChildItem $work -Recurse -Filter 'deno.exe' `
+                   -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($hit) {
+                Copy-Item -LiteralPath $hit.FullName `
+                          -Destination (Join-Path $Dest 'deno.exe') -Force
+                Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+                Say "  deno      installed  ($(Join-Path $Dest 'deno.exe'))" 'Green'
+                return $true
+            }
+            Say "    deno.exe was not in the archive" 'DarkYellow'
+        } catch {
+            Say "    unzip failed: $($_.Exception.Message)" 'DarkYellow'
+        }
+    }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+
+    if (Install-ViaWinget 'DenoLand.Deno' 'deno') {
+        Say "  deno      installed via winget" 'Green'
+        return $true
+    }
+    Say "  deno      NOT installed - YouTube links will fail. Get it from" 'Red'
+    Say "            https://github.com/denoland/deno/releases" 'Red'
+    return $false
+}
+
+# ---------------------------------------------------------------------------
 
 Say ""
-Say "anYTrim - setting up yt-dlp and FFmpeg" 'Cyan'
+Say "anYTrim - setting up yt-dlp, FFmpeg and Deno" 'Cyan'
 Say "Target folder: $Dest" 'DarkGray'
 Say ""
 
@@ -223,9 +281,10 @@ if (-not (Test-Path -LiteralPath $Dest)) {
 
 $ytOk = Install-YtDlp
 $ffOk = Install-FFmpeg
+$jsOk = Install-Deno
 
 Say ""
-if ($ytOk -and $ffOk) {
+if ($ytOk -and $ffOk -and $jsOk) {
     Say "All set. anYTrim is ready to use." 'Green'
 } else {
     Say "Some tools are missing. anYTrim will start, but open" 'Yellow'

@@ -66,8 +66,13 @@ Verify:
 anytrim info --json
 ```
 
-`ok: true` means yt-dlp and ffmpeg were both found. If it is false, the
-JSON says which one is missing.
+`ok: true` means yt-dlp was found, which is enough to list formats and to
+download anything that needs no merging. `complete: true` is the stronger
+claim: yt-dlp, ffmpeg **and** a JavaScript engine are all present. Check
+`complete` before clipping, before any download that merges a separate
+video and audio stream, and before touching YouTube at all -- YouTube sets
+a JavaScript challenge that yt-dlp has to execute, and with no engine every
+YouTube URL fails. The JSON names whichever is missing.
 
 > The packaged `anYTrim.exe` is built for the Windows GUI subsystem so that
 > double-clicking it does not flash a console. When a script or Claude runs
@@ -232,7 +237,9 @@ A reasonable opening prompt:
 
 | Symptom | Cause |
 |---|---|
-| `ok: false` from `info` | yt-dlp or ffmpeg missing. The JSON says which. |
+| `ok: false` from `info` | yt-dlp is missing. The JSON says so. |
+| `complete: false` from `info` | ffmpeg or the JavaScript engine is missing. Clipping, merging or YouTube will fail; the JSON says which one. |
+| `untrusted mount point` / `WinError 448` | yt-dlp reached for `node` through a version manager's junction (nvm4w, fnm) that Windows 11 24H2 refuses to follow. Install Deno: `winget install DenoLand.Deno`, or Settings -> Toolchain -> Install missing tools. |
 | Nothing on stdout | You probably forgot `--json`; human output goes to stderr for progress but stdout for results. Check the exit code. |
 | `unrecognized arguments: --json` | An old build. `--json` now works in either position. |
 | JSON has trailing progress text | You merged stderr into stdout (`2>&1`). Don't — keep them separate. |

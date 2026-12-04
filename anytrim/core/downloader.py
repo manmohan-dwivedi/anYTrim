@@ -407,6 +407,9 @@ def run_download(
         errors="replace",
         bufsize=1,
         creationflags=CREATE_NO_WINDOW,
+        # Same JavaScript engine the probe used. Without it a download can
+        # pick a different engine from the one that just worked.
+        env=tools.child_env(),
     )
 
     killer_fired = threading.Event()
