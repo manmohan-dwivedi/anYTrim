@@ -1,0 +1,83 @@
+name: Sync the website
+
+# 8bitalgo.com keeps its own mirror of this repository's releases: the big
+# download button, the version on the home page, the release notes and the
+# activity feed all read that table rather than GitHub. The site refreshes
+# it on a daily schedule, so without this file a new release leaves the
+# button handing out the *previous* installer for up to a day.
+#
+# This asks the site to re-read the releases as soon as one is published,
+# then checks that it did by following the public download redirect and
+# looking for the new tag in it. A silent failure therefore shows up as a
+# red run here instead of a stale button nobody notices.
+on:
+  release:
+    types: [published, edited]
+  # So the sync can be re-run by hand after a site outage, or when this
+  # file is first set up and the releases already exist.
+  workflow_dispatch:
+
+# Nothing here touches the repository.
+permissions: {}
+
+# A release edited twice in quick succession only needs the last sync.
+concurrency:
+  group: sync-website
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the site to re-read the releases
+        env:
+          SITE: https://www.8bitalgo.com
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::No CRON_SECRET is set for this repository, so there is no site to sync. Skipping."
+            exit 0
+          fi
+
+          # 'published' fires while the installer is often still uploading,
+          # and the site records the asset URL -- so a single immediate call
+          # can mirror a release that has no .exe yet. Hence the retries.
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl -sS --max-time 90 -o sync.json -w '%{http_code}' \
+                     -H "Authorization: Bearer $CRON_SECRET" \
+                     "$SITE/api/cron/sync" || echo 000)
+            echo "attempt $attempt: /api/cron/sync returned $code"
+
+            if [ "$code" = 404 ]; then
+              echo "::error::The site answered 404, which is what it returns when the bearer token does not match. Check that CRON_SECRET is identical in this repository's secrets and in the site's production environment."
+              exit 1
+            fi
+            if [ "$code" = 200 ]; then
+              cat sync.json
+              echo
+            fi
+
+            if [ -z "$TAG" ]; then
+              # Run by hand: there is no tag to verify against, so a
+              # successful sync is the whole result.
+              if [ "$code" = 200 ]; then exit 0; fi
+            else
+              # The public check: /api/download redirects straight at the
+              # installer, and the version is in that URL.
+              target=$(curl -sS --max-time 30 -o /dev/null \
+                         -w '%{redirect_url}' "$SITE/api/download" || true)
+              echo "  download button -> ${target:-<none>}"
+              case "$target" in
+                */"$TAG"/*)
+                  echo "The site is serving $TAG."
+                  exit 0
+                  ;;
+              esac
+            fi
+
+            if [ "$attempt" != 6 ]; then sleep 20; fi
+          done
+
+          echo "::error::The site did not pick up ${TAG:-the latest release} after six attempts."
+          exit 1
