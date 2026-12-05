@@ -181,7 +181,13 @@ $outDir = Join-Path $root "dist\anYTrim"
 if ($Portable) {
   Write-Host "Bundling external tools..." -ForegroundColor Cyan
   foreach ($name in @("yt-dlp", "ffmpeg", "ffprobe", "deno")) {
-    $src = (Get-Command $name -ErrorAction SilentlyContinue).Source
+    # Beside the repo root first: that is where install-tools.ps1 -Dest $root
+    # puts a tool, and where the frozen app looks for it. yt-dlp lives only
+    # there -- it has no winget shim and is not on PATH -- so skipping this
+    # step shipped a bundle without the one tool anYTrim cannot work without.
+    $local = Join-Path $root "$name.exe"
+    $src = if (Test-Path -LiteralPath $local) { $local }
+           else { (Get-Command $name -ErrorAction SilentlyContinue).Source }
     if (-not $src) {
       $shim = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$name.exe"
       if (Test-Path -LiteralPath $shim) { $src = $shim }

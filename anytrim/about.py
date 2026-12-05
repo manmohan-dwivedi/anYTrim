@@ -13,7 +13,7 @@ app from showing a dead link while they are still unedited.
 from __future__ import annotations
 
 APP_NAME = "anYTrim"
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 TAGLINE = "Download and losslessly clip video, on Windows."
 
 # --- replace these two when you fork -------------------------------------

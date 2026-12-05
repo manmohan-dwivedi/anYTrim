@@ -297,31 +297,48 @@ section("JavaScript engine")
 # raw kernel error to somebody who cannot act on one.
 
 from anytrim.core.probe import _explain                           # noqa: E402
+from anytrim.core import tools as _tools                           # noqa: E402
 
-check("no engine means no env override",
-      Toolchain("yt-dlp", "ffmpeg").child_env() is None)
-
-_env = Toolchain("yt-dlp", "ffmpeg", r"C:\AppsnYTrim\deno.exe").child_env()
-check("engine directory goes first on PATH",
-      _env is not None
-      and _env["PATH"].split(os.pathsep)[0] == r"C:\AppsnYTrim")
-check("the rest of PATH survives",
-      _env is not None
-      and _env["PATH"].split(os.pathsep)[1:] == os.environ["PATH"].split(os.pathsep))
-
-# Called once per probe and once per download, so a duplicate entry would
-# grow PATH without bound across a long session.
-_already = dict(os.environ, PATH=r"C:\AppsnYTrim" + os.pathsep + "C:\Windows")
-_saved = os.environ.get("PATH")
-os.environ["PATH"] = _already["PATH"]
+# Nothing yt-dlp needs is left to chance on PATH: our engine goes first,
+# and a junction -- what a Node version manager puts there -- is removed,
+# because Windows refuses to traverse one and yt-dlp dies on it rather
+# than downloading. A fake _is_reparse keeps the check off the real disk.
+_saved_path = os.environ.get("PATH", "")
+_saved_reparse = _tools._is_reparse
+_junction = r"C:\nvm4w\nodejs"
+_engine_dir = r"C:\Apps\anYTrim"
+os.environ["PATH"] = os.pathsep.join([r"C:\Windows", _junction, r"C:\Tools"])
+_tools._is_reparse = lambda path: str(path) == _junction
 try:
-    _twice = Toolchain("yt-dlp", "ffmpeg", r"C:\AppsnYTrim\deno.exe").child_env()
+    _env = _tools.Toolchain("yt-dlp", "ffmpeg", _engine_dir + r"\deno.exe").child_env()
+    _parts = _env["PATH"].split(os.pathsep)
+    check("engine directory goes first on PATH", _parts[0] == _engine_dir)
+    check("a junction on PATH is dropped", _junction not in _parts)
+    check("the rest of PATH survives", _parts[1:] == [r"C:\Windows", r"C:\Tools"])
+    check("PATH is cleaned even with no engine",
+          _tools.Toolchain("yt-dlp", "ffmpeg").child_env()["PATH"].split(os.pathsep)
+          == [r"C:\Windows", r"C:\Tools"])
+
+    # Called once per probe and once per download, so a duplicate entry
+    # would grow PATH without bound across a long session.
+    os.environ["PATH"] = _env["PATH"]
+    _twice = _tools.Toolchain("yt-dlp", "ffmpeg", _engine_dir + r"\deno.exe").child_env()
     check("an engine already on PATH is not added twice",
-          _twice is not None
-          and _twice["PATH"].split(os.pathsep).count(r"C:\AppsnYTrim") == 1)
+          _twice["PATH"].split(os.pathsep).count(_engine_dir) == 1)
 finally:
-    if _saved is not None:
-        os.environ["PATH"] = _saved
+    _tools._is_reparse = _saved_reparse
+    os.environ["PATH"] = _saved_path
+
+# winget's Links directory holds symlinks, which is the same trap, so a
+# tool found only there must not be reported as usable.
+_saved_reparse = _tools._is_reparse
+_tools._is_reparse = lambda path: True
+try:
+    check("a symlinked binary counts as not found",
+          not _tools._usable(__file__))
+finally:
+    _tools._is_reparse = _saved_reparse
+check("a real file counts as found", _tools._usable(__file__))
 
 check("ok ignores the engine, complete does not",
       Toolchain("yt-dlp", "ffmpeg").ok

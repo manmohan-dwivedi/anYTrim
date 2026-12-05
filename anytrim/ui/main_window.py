@@ -413,7 +413,45 @@ class MainWindow(QMainWindow):
             MainWindow._asking = False
 
     # ---------------------------------------------------------------- close
+    def _live_jobs(self) -> int:
+        """Downloads that closing would stop.
+
+        Paused jobs are already stopped, so they are not counted; the
+        queued ones are, because shutting down means they never start.
+        """
+        counts = self.manager.counts()
+        return counts.get("running", 0) + counts.get("queued", 0)
+
     def closeEvent(self, event) -> None:                 # noqa: N802
+        # Only the last window out stops the queue, so only it has
+        # anything to warn about -- and minimising it keeps the downloads
+        # going, which is what someone reaching for the X usually wants.
+        others = [w for w in MainWindow.windows if w is not self]
+        live = 0 if others else self._live_jobs()
+        if live:
+            many = live > 1
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle("Downloads in progress")
+            box.setText(f"{live} download{'s' if many else ''} "
+                        f"{'are' if many else 'is'} still going.")
+            box.setInformativeText(
+                f"Closing anYTrim stops {'them' if many else 'it'} now. "
+                "Whatever has already arrived is kept and carries on from "
+                "there next time you open the app, but nothing downloads "
+                "while anYTrim is shut."
+                "\n\nMinimise instead and it keeps "
+                "running in the background.")
+            minimise = box.addButton("Minimise instead",
+                                     QMessageBox.RejectRole)
+            box.addButton("Close anyway", QMessageBox.AcceptRole)
+            box.setDefaultButton(minimise)   # Enter does the safe thing
+            box.exec()
+            if box.clickedButton() is minimise:
+                event.ignore()
+                self.showMinimized()
+                return
+
         if self in MainWindow.windows:
             MainWindow.windows.remove(self)
         # The queue is shared between windows, so only the last one out may

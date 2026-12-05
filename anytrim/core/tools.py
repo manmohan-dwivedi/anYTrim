@@ -34,6 +34,26 @@ def _winget_packages() -> Path:
 DENO_GLOB = r"DenoLand.Deno*\**\deno.exe"
 
 
+def _is_reparse(path: str | Path) -> bool:
+    """True for a junction or symlink.
+
+    Windows 11 24H2 refuses to traverse a reparse point created by a
+    non-elevated process when the caller runs at a different privilege
+    level: the call dies with WinError 448, "the path cannot be traversed
+    because it contains an untrusted mount point". Such a path is worse
+    than no path at all -- it passes every existence check and then fails
+    on use -- so anYTrim treats it as absent.
+    """
+    try:
+        return os.path.islink(path)
+    except OSError:
+        return True
+
+
+def _usable(path: str | Path) -> bool:
+    return Path(path).is_file() and not _is_reparse(path)
+
+
 def _app_dir() -> Path:
     """Directory to look in for a bundled binary.
 
@@ -72,20 +92,25 @@ def find_binary(name: str, extra_globs: list[str] | None = None) -> str | None:
     exe = f"{name}.exe" if sys.platform == "win32" else name
 
     bundled = _app_dir() / exe
-    if bundled.is_file():
+    if _usable(bundled):
         return str(bundled)
 
     on_path = shutil.which(name)
-    if on_path:
+    if on_path and _usable(on_path):
         return on_path
 
+    # winget's Links directory holds symlinks, so this normally loses to
+    # the package directory below. It stays for the rare real .exe shim.
     shim = _winget_links() / exe
-    if shim.is_file():
+    if _usable(shim):
         return str(shim)
 
     for pattern in extra_globs or []:
-        for hit in sorted(glob.glob(str(_winget_packages() / pattern)), reverse=True):
-            if Path(hit).is_file():
+        # recursive=True, or "**" matches exactly one directory level and
+        # a binary sitting directly in the package folder is never found.
+        hits = glob.glob(str(_winget_packages() / pattern), recursive=True)
+        for hit in sorted(hits, reverse=True):
+            if _usable(hit):
                 return hit
 
     return None
@@ -118,9 +143,9 @@ def find_jsruntime() -> str | None:
     Windows 11 24H2 will not traverse a junction created by a
     non-elevated process: the call fails with WinError 448, "the path
     cannot be traversed because it contains an untrusted mount point".
-    Finding node here would only hand yt-dlp a path that explodes. yt-dlp
-    may still discover node on its own, which is what `child_env` below
-    is for.
+    Finding node here would only hand yt-dlp a path that explodes --
+    and yt-dlp would find it by itself, which is why `child_env` below
+    takes such directories off the PATH it hands the subprocess.
     """
     return find_binary("deno", [DENO_GLOB])
 
@@ -152,24 +177,32 @@ class Toolchain:
         """Directory to hand yt-dlp via --ffmpeg-location."""
         return str(Path(self.ffmpeg).parent) if self.ffmpeg else None
 
-    def child_env(self) -> dict[str, str] | None:
-        """Environment for a yt-dlp subprocess, or None to inherit ours.
+    def child_env(self) -> dict[str, str]:
+        """Environment for a yt-dlp subprocess.
 
         yt-dlp looks for its JavaScript engine on PATH and nowhere else,
-        so an engine sitting beside anYTrim.exe -- where install-tools.ps1
-        puts it, needing no PATH entry and no administrator -- would be
-        invisible to it. Putting that directory first means yt-dlp uses
-        the engine we installed rather than falling through to whatever
-        `node` the machine happens to expose.
+        so this does two things to PATH:
+
+        * puts our engine's directory first, so yt-dlp uses the engine
+          anYTrim installed -- including one sitting beside anYTrim.exe,
+          which needs no PATH entry and no administrator -- rather than
+          falling through to whatever the machine happens to expose;
+        * drops every directory that is a junction or symlink. A Node
+          version manager (nvm4w, fnm) puts one on PATH, and Windows
+          refuses to traverse it (see `_is_reparse`), so yt-dlp picking
+          that `node` dies with WinError 448 instead of downloading. We
+          cannot stop yt-dlp from searching, only from finding.
+
+        Nothing else yt-dlp needs comes from PATH: ffmpeg is passed
+        explicitly with --ffmpeg-location.
         """
-        if not self.jsruntime:
-            return None
-        directory = str(Path(self.jsruntime).parent)
         env = dict(os.environ)
-        path = env.get("PATH", "")
-        if directory in path.split(os.pathsep):
-            return env
-        env["PATH"] = f"{directory}{os.pathsep}{path}" if path else directory
+        keep = [d for d in env.get("PATH", "").split(os.pathsep)
+                if d and not _is_reparse(d)]
+        if self.jsruntime:
+            directory = str(Path(self.jsruntime).parent)
+            keep = [directory] + [d for d in keep if d != directory]
+        env["PATH"] = os.pathsep.join(keep)
         return env
 
     def version(self) -> str:

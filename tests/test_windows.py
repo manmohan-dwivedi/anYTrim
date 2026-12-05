@@ -210,9 +210,11 @@ class FakeBox:
             FakeBox.reentrant = False
             self.parent.on_second_launch()
 
+    labels = {"open": "Open another window", "stay": "Use this window",
+              "close": "Close anyway", "minimise": "Minimise instead"}
+
     def clickedButton(self):                         # noqa: N802
-        return self.buttons["Open another window" if FakeBox.pick == "open"
-                            else "Use this window"]
+        return self.buttons[FakeBox.labels[FakeBox.pick]]
 
 
 mw.QMessageBox = FakeBox                             # type: ignore
@@ -237,7 +239,20 @@ check("a burst of launches asks once, not once per click",
       len(FakeBox.instances), 1)
 
 
+section("Closing mid-download asks first")
+# Reaching for the X with a download running is almost always a mistake,
+# so the last window out offers to minimise and keep going instead.
+FakeBox.instances.clear()
+FakeBox.pick = "minimise"
+w1.close()
+check("a live download is worth a question", len(FakeBox.instances), 1)
+check("minimise leaves the window open", len(mw.MainWindow.windows), 1)
+check("and the download untouched", job.state, "running")
+
+
 section("The last window out stops the queue")
+FakeBox.instances.clear()
+FakeBox.pick = "close"
 w1.close()
 check("no windows left", len(mw.MainWindow.windows), 0)
 check("the download was paused so it can resume", job.state, "paused")

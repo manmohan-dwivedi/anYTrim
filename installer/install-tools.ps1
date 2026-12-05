@@ -73,21 +73,39 @@ try {
 # Discovery — mirrors anytrim/core/tools.py so the two never disagree about
 # whether a tool "exists".
 # ---------------------------------------------------------------------------
+# A junction or symlink is not a usable tool: Windows 11 24H2 refuses to
+# traverse a reparse point created by a non-elevated process, so launching
+# it dies with WinError 448. winget's Links directory is full of them.
+# Counting one as "present" is how the repair button ends up doing nothing.
+function Resolve-Usable([string]$path) {
+    if (-not $path) { return $null }
+    try {
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    } catch { return $null }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    return $item.FullName
+}
+
 function Find-Tool([string]$name) {
-    $local = Join-Path $Dest "$name.exe"
-    if (Test-Path -LiteralPath $local) { return $local }
+    $hit = Resolve-Usable (Join-Path $Dest "$name.exe")
+    if ($hit) { return $hit }
 
     $cmd = Get-Command $name -ErrorAction SilentlyContinue
-    if ($cmd -and $cmd.Source) { return $cmd.Source }
+    if ($cmd -and $cmd.Source) {
+        $hit = Resolve-Usable $cmd.Source
+        if ($hit) { return $hit }
+    }
 
-    $shim = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$name.exe"
-    if (Test-Path -LiteralPath $shim) { return $shim }
+    $hit = Resolve-Usable (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\$name.exe")
+    if ($hit) { return $hit }
 
     $packages = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
     if (Test-Path -LiteralPath $packages) {
-        $hit = Get-ChildItem $packages -Recurse -Filter "$name.exe" `
-               -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($hit) { return $hit.FullName }
+        foreach ($f in (Get-ChildItem $packages -Recurse -Filter "$name.exe" `
+                        -ErrorAction SilentlyContinue)) {
+            $hit = Resolve-Usable $f.FullName
+            if ($hit) { return $hit }
+        }
     }
     return $null
 }

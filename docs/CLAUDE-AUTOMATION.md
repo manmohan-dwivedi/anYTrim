@@ -239,7 +239,7 @@ A reasonable opening prompt:
 |---|---|
 | `ok: false` from `info` | yt-dlp is missing. The JSON says so. |
 | `complete: false` from `info` | ffmpeg or the JavaScript engine is missing. Clipping, merging or YouTube will fail; the JSON says which one. |
-| `untrusted mount point` / `WinError 448` | yt-dlp reached for `node` through a version manager's junction (nvm4w, fnm) that Windows 11 24H2 refuses to follow. Install Deno: `winget install DenoLand.Deno`, or Settings -> Toolchain -> Install missing tools. |
+| `untrusted mount point` / `WinError 448` | yt-dlp reached for `node` through a version manager's junction (nvm4w, fnm) that Windows 11 24H2 refuses to follow. Fixed in 1.0.5, which hides such directories from yt-dlp; on an older build install Deno (`winget install DenoLand.Deno`) or use Settings -> Toolchain -> Install missing tools. |
 | Nothing on stdout | You probably forgot `--json`; human output goes to stderr for progress but stdout for results. Check the exit code. |
 | `unrecognized arguments: --json` | An old build. `--json` now works in either position. |
 | JSON has trailing progress text | You merged stderr into stdout (`2>&1`). Don't — keep them separate. |
