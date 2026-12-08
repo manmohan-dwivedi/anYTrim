@@ -61,6 +61,8 @@ new version rather than as a backport.
 ## What the application does not do
 
 Useful context when judging a report: anYTrim has no account, no
-telemetry, no licence check and no auto-update. It makes no network
-request you did not ask for. Everything it stores is a JSON history file
+telemetry and no licence check. Its one network request of its own is the
+update check at start-up — a single call to GitHub's release API, which
+Settings can switch off — and an update is downloaded only when you press
+Update, then run only if its SHA-256 matches the published checksum. Everything it stores is a JSON history file
 and a settings file in your own profile directory.

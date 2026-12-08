@@ -332,7 +332,7 @@ def run_local_clip(
 
 
 # Windows priority class for the re-encoding ffmpeg. A slow machine stays
-# usable while a vertical clip renders; it just takes a little longer.
+# usable while a custom clip renders; it just takes a little longer.
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000 if sys.platform == "win32" else 0
 
 

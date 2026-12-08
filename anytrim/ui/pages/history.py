@@ -16,13 +16,14 @@ from PySide6.QtWidgets import (
     QMenu, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ...core.formats import human_size
 from ...core.history import Entry, History
 from ..dialogs import DeleteDialog
 from ..widgets import Divider, faint
 
-(COL_PICK, COL_STATE, COL_TITLE, COL_SIZE,
- COL_SPEC, COL_WHEN, COL_WHERE) = range(7)
+HEADERS = ["", "Status", "Title", "Type", "Length", "Quality", "Size",
+           "When", "Folder"]
+(COL_PICK, COL_STATE, COL_TITLE, COL_TYPE, COL_LEN, COL_SPEC, COL_SIZE,
+ COL_WHEN, COL_WHERE) = range(len(HEADERS))
 
 STATE_LABELS = {
     "completed": "Done",
@@ -115,10 +116,8 @@ class HistoryPage(QWidget):
         lay.addWidget(Divider())
 
         self.table = QTableWidget()
-        self.table.setColumnCount(7)
-        self.table.setHorizontalHeaderLabels(
-            ["", "Status", "Title", "Size", "Quality", "When", "Folder"]
-        )
+        self.table.setColumnCount(len(HEADERS))
+        self.table.setHorizontalHeaderLabels(HEADERS)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -132,7 +131,7 @@ class HistoryPage(QWidget):
         self.table.doubleClicked.connect(lambda _: self._open_file())
         hh = self.table.horizontalHeader()
         hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        for i in range(7):
+        for i in range(len(HEADERS)):
             hh.setSectionResizeMode(i, QHeaderView.ResizeToContents)
         hh.setSectionResizeMode(COL_TITLE, QHeaderView.Stretch)
         hh.setHighlightSections(False)
@@ -185,11 +184,15 @@ class HistoryPage(QWidget):
             t.setItem(i, COL_PICK, pick)
 
             cells = [
-                STATE_LABELS.get(state, state),
+                # "Downloading" was shown for local cuts and renders too.
+                ("Rendering" if e.vertical else
+                 "Cutting" if e.kind == "clip_local" else "Downloading")
+                if state == "running" else STATE_LABELS.get(state, state),
                 e.title or e.url,
-                human_size(e.size_on_disk or e.filesize)
-                if (e.filesize or e.size_on_disk) else "—",
-                e.spec_label or "—",
+                e.type_label,
+                e.length_label,
+                e.quality_label,
+                e.size_label,
                 e.age_label(),
                 str(Path(e.out_dir).name or e.out_dir) if e.out_dir else "—",
             ]

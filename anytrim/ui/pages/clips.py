@@ -16,12 +16,11 @@ import copy
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QScrollArea,
-    QSizePolicy, QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+    QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -97,6 +96,8 @@ class ClipsPage(QWidget):
         self._pending_create = False
         self._relinked = False           # see _link_refused
         self._scrubbing = False
+        self._playhead = 0.0                # seconds into the playing clip
+        self._bound_start = 0.0             # where that playback began
         # (row, start, end) the preview is currently loaded with, so we can
         # tell when the user has moved on to a different clip.
         self._bound: tuple[int, float, float] | None = None
@@ -150,7 +151,7 @@ class ClipsPage(QWidget):
 
     # -------------------------------------------------------- mode switch
     def _build_mode_bar(self) -> QWidget:
-        """Lossless or Vertical: two pages behind one switch.
+        """Lossless or Custom: two pages behind one switch.
 
         Flipping it shows the other page, which takes over the loaded video
         and clips (see adopt), so the switch feels like one page changing.
@@ -161,18 +162,21 @@ class ClipsPage(QWidget):
         row.setSpacing(12)
         row.addWidget(section_label("Mode"))
         self.mode_seg = SegmentedControl([("lossless", "Lossless clips"),
-                                          ("vertical", "Vertical clips  9:16")])
+                                          ("vertical", "Custom clips")])
         self.mode_seg._group.button(1).setObjectName("SegOn")
         self.mode_seg.set_value("vertical" if self.vertical else "lossless")
         self.mode_seg.setToolTip(
-            "Lossless: an exact copy, instant. Vertical: cropped for Shorts, "
-            "Reels and TikTok, re-rendered on this PC.")
+            "Lossless: an exact copy, instant, nothing changed. Custom: each "
+            "clip's shape, crop and resolution set by you, re-rendered on "
+            "this PC.")
         self.mode_seg.changed.connect(self._on_mode)
         row.addWidget(self.mode_seg, 0)
-        row.addWidget(faint(
-            "Cropped for Shorts, Reels and TikTok — re-rendered on this PC."
+        desc = faint(
+            "Shape, crop and resolution per clip — re-rendered on this PC."
             if self.vertical else
-            "An exact copy of the source — nothing is re-encoded."), 1)
+            "An exact copy of the source — nothing is re-encoded.")
+        desc.setWordWrap(True)
+        row.addWidget(desc, 1)
         return card
 
     def _on_mode(self, key: str) -> None:
@@ -398,7 +402,7 @@ class ClipsPage(QWidget):
         strip.setSpacing(12)
 
         # Painted frame views: cheaper per frame than rescaling a pixmap,
-        # and the Vertical page draws its crop on the same widgets.
+        # and the Custom page draws its crop on the same widgets.
         self.in_thumb = CropView("IN")
         self.out_thumb = CropView("OUT")
         for view in (self.in_thumb, self.out_thumb):
@@ -433,6 +437,7 @@ class ClipsPage(QWidget):
             "Preview is a throwaway low-res render — the clip itself is a "
             "lossless copy."
         )
+        self.prev_note.setWordWrap(True)
         v.addWidget(self.prev_note)
         return card
 
@@ -624,6 +629,22 @@ class ClipsPage(QWidget):
         hh.setHighlightSections(False)
         self.table.itemChanged.connect(self._on_cell_edited)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._table_menu)
+        self.table.setToolTip(
+            "Double-click a time to type it · right-click to duplicate or "
+            "remove a clip · Del removes the selected clip")
+        # Editor keys, only where the clips are: page-wide, Space would
+        # stop pressing a focused button. A cell being typed into keeps its
+        # own keys (Qt gives the text box first refusal).
+        self.timeline.setFocusPolicy(Qt.ClickFocus)
+        for owner in (self.table, self.timeline):
+            for key, slot in (("Space", self._toggle_play),
+                              ("I", lambda: self._mark("in")),
+                              ("O", lambda: self._mark("out")),
+                              ("Del", self._remove_clip)):
+                QShortcut(QKeySequence(key), owner, activated=slot,
+                          context=Qt.WidgetWithChildrenShortcut)
         return self.table
 
     def _build_footer(self) -> QWidget:
@@ -832,7 +853,16 @@ class ClipsPage(QWidget):
                 else self.plan.ranges[-1].end
         else:
             start = 0.0
-        return ClipRange(start, min(start + span, dur) if dur else start + span)
+        return self._inherit(
+            ClipRange(start, min(start + span, dur) if dur else start + span))
+
+    def _inherit(self, r: ClipRange) -> ClipRange:
+        """A new clip takes the selected clip's shape, crop and resolution,
+        so a batch is set up once (custom clips; lossless ignores them)."""
+        model = self._current_range()
+        if model is not None:
+            r.aspect, r.crop, r.res = model.aspect, model.crop, model.res
+        return r
 
     def _reset_ranges(self, n: int) -> None:
         self.plan.ranges = []
@@ -907,7 +937,7 @@ class ClipsPage(QWidget):
         n = len(ranges)
         self._note(f"Laid out {n} clip{'s' if n != 1 else ''}"
                    + (f" — {note}." if note else "."))
-        self.plan.ranges = ranges
+        self.plan.ranges = [self._inherit(r) for r in ranges]
         self.count.blockSignals(True)
         self.count.setValue(len(ranges))
         self.count.blockSignals(False)
@@ -917,7 +947,15 @@ class ClipsPage(QWidget):
 
     # -------------------------------------------------------------- sync
     def _on_timeline_drag(self) -> None:
-        self._fill_table()
+        # Only the dragged clip changes: rebuilding all 20 rows on every
+        # mouse move is what made long lists stutter.
+        i = self.timeline.current
+        if 0 <= i < min(self.table.rowCount(), len(self.plan.ranges)):
+            self.table.blockSignals(True)
+            self._fill_row(i, self.plan.ranges[i])
+            self.table.blockSignals(False)
+        else:
+            self._fill_table()
         self._sync_footer()
 
     def _on_timeline_commit(self) -> None:
@@ -934,46 +972,49 @@ class ClipsPage(QWidget):
     def _fill_table(self) -> None:
         t = self.table
         t.blockSignals(True)
-        t.setRowCount(0)
+        t.setRowCount(len(self.plan.ranges))
         for i, r in enumerate(self.plan.ranges):
-            t.insertRow(i)
-            num = QTableWidgetItem(str(i + 1))
-            num.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            num.setForeground(QColor(C.clip_color(i)))
-            t.setItem(i, COL_NUM, num)
-
-            on = QTableWidgetItem()
-            on.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled
-                        | Qt.ItemIsSelectable)
-            on.setCheckState(Qt.Checked if r.enabled else Qt.Unchecked)
-            t.setItem(i, COL_ON, on)
-
-            for col, value in ((COL_IN, r.start), (COL_OUT, r.end)):
-                item = QTableWidgetItem(C.format_timestamp(value, with_ms=True))
-                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
-                              | Qt.ItemIsEditable)
-                t.setItem(i, col, item)
-
-            length = QTableWidgetItem(C.format_timestamp(r.length, with_ms=True))
-            length.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            t.setItem(i, COL_LEN, length)
-
-            if self.vertical:
-                real = f"{C.format_timestamp(r.start, True)}  (exact, re-rendered)"
-            elif r.actual_start is None:
-                real = ("— press Check keyframes" if self.plan.is_local
-                        else "snaps to a keyframe when fetched")
-            elif r.lead_in < 0.001:
-                real = f"{C.format_timestamp(r.actual_start, True)}  (exact)"
-            else:
-                real = (f"{C.format_timestamp(r.actual_start, True)}  "
-                        f"(+{r.lead_in:.2f}s earlier)")
-            cell = QTableWidgetItem(real)
-            cell.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            t.setItem(i, COL_REAL, cell)
+            self._fill_row(i, r)
         t.blockSignals(False)
         if 0 <= self.timeline.current < t.rowCount():
             t.selectRow(self.timeline.current)
+
+    def _fill_row(self, i: int, r: ClipRange) -> None:
+        t = self.table
+        num = QTableWidgetItem(str(i + 1))
+        num.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        num.setForeground(QColor(C.clip_color(i)))
+        t.setItem(i, COL_NUM, num)
+
+        on = QTableWidgetItem()
+        on.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled
+                    | Qt.ItemIsSelectable)
+        on.setCheckState(Qt.Checked if r.enabled else Qt.Unchecked)
+        t.setItem(i, COL_ON, on)
+
+        for col, value in ((COL_IN, r.start), (COL_OUT, r.end)):
+            item = QTableWidgetItem(C.format_timestamp(value, with_ms=True))
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable
+                          | Qt.ItemIsEditable)
+            t.setItem(i, col, item)
+
+        length = QTableWidgetItem(C.format_timestamp(r.length, with_ms=True))
+        length.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        t.setItem(i, COL_LEN, length)
+
+        cell = QTableWidgetItem(self._real_text(r))
+        cell.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+        t.setItem(i, COL_REAL, cell)
+
+    def _real_text(self, r: ClipRange) -> str:
+        """The last column: where a lossless cut really starts."""
+        if r.actual_start is None:
+            return ("— press Check keyframes" if self.plan.is_local
+                    else "snaps to a keyframe when fetched")
+        if r.lead_in < 0.001:
+            return f"{C.format_timestamp(r.actual_start, True)}  (exact)"
+        return (f"{C.format_timestamp(r.actual_start, True)}  "
+                f"(+{r.lead_in:.2f}s earlier)")
 
     def _sync_footer(self) -> None:
         active = [r for r in self.plan.ranges if r.enabled]
@@ -1009,6 +1050,7 @@ class ClipsPage(QWidget):
             self.table.selectRow(index)
         self._release_if_stale()
         self._queue_thumbs()
+        self._current_changed()
 
     def _on_row_selected(self) -> None:
         rows = self.table.selectionModel().selectedRows()
@@ -1016,6 +1058,75 @@ class ClipsPage(QWidget):
             self.timeline.set_current(rows[0].row())
             self._release_if_stale()
             self._queue_thumbs()
+            self._current_changed()
+
+    def _current_changed(self) -> None:
+        """Another clip was selected; the Custom page loads its settings."""
+
+    # ------------------------------------------------- clip list editing
+    def _remove_clip(self) -> None:
+        i = self.timeline.current
+        if len(self.plan.ranges) <= 1 or not (0 <= i < len(self.plan.ranges)):
+            return
+        del self.plan.ranges[i]
+        self._after_list_edit(min(i, len(self.plan.ranges) - 1))
+
+    def _duplicate_clip(self) -> None:
+        i = self.timeline.current
+        if not (0 <= i < len(self.plan.ranges)):
+            return
+        if len(self.plan.ranges) >= self.max_clips:
+            self._note(f"Up to {self.max_clips} clips here.")
+            return
+        self.plan.ranges.insert(i + 1, copy.deepcopy(self.plan.ranges[i]))
+        self._after_list_edit(i + 1)
+
+    def _after_list_edit(self, current: int) -> None:
+        self._stop_player()
+        self.count.blockSignals(True)
+        self.count.setValue(len(self.plan.ranges))
+        self.count.blockSignals(False)
+        self.timeline.set_current(current)
+        self._sync_all()
+        self._queue_thumbs()
+        self._current_changed()
+
+    def _table_menu(self, pos) -> None:
+        row = self.table.rowAt(pos.y())
+        if row < 0:
+            return
+        self._select_row(row)
+        menu = QMenu(self)
+        menu.addAction("Duplicate clip", self._duplicate_clip)
+        gone = menu.addAction("Remove clip", self._remove_clip)
+        gone.setEnabled(len(self.plan.ranges) > 1)
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def _mark(self, which: str) -> None:
+        """I / O: move the playing clip's IN or OUT to the playhead."""
+        r = self._current_range()
+        if (r is None or self._bound != self._signature()
+                or self.preview.state == "stopped"):
+            self._note("Play a clip, then press I or O to set its IN or OUT "
+                       "at that moment.")
+            return
+        # The playhead counts from where playback began, not from the IN
+        # just moved, so I then O in one pass marks both moments.
+        at = self._bound_start + self._playhead
+        if which == "in" and at < r.end - 0.05:
+            r.start = at
+        elif which == "out" and at > r.start + 0.05:
+            r.end = at
+        else:
+            return
+        r.actual_start = None
+        self._bound = self._signature()     # same clip: keep it playing
+        self._sync_all()
+        self._queue_thumbs()
+
+    def _toggle_play(self) -> None:
+        if self.play_btn.isEnabled():
+            self._on_play_clicked()
 
     def _on_cell_edited(self, item: QTableWidgetItem) -> None:
         row, col = item.row(), item.column()
@@ -1078,7 +1189,7 @@ class ClipsPage(QWidget):
         self._relinked = False
         (self.in_thumb if slot == 0 else self.out_thumb).set_image(img)
         # Nothing playing: show the IN frame on the big screen too, so the
-        # clip is visible (and, on the Vertical page, framable) at once.
+        # clip is visible (and, on the Custom page, framable) at once.
         if slot == 0 and self.preview.state == "stopped":
             self.screen.set_image(img)
 
@@ -1121,6 +1232,7 @@ class ClipsPage(QWidget):
         if not r or not self.preview_source:
             return
         self._bound = self._signature()
+        self._bound_start = r.start
         if self.screen.image is None:     # keep the last frame up, no flash
             self.screen.setText("Decoding…")
         self.preview.play(self.preview_source, r.start, r.length, offset)
@@ -1182,6 +1294,7 @@ class ClipsPage(QWidget):
         self.screen.set_image(img)
 
     def _on_position(self, at: float) -> None:
+        self._playhead = at
         if self._scrubbing:
             return
         total = max(0.05, self.preview.length)
@@ -1274,32 +1387,31 @@ class ClipsPage(QWidget):
                               codec=self.codec.currentData() or "any")
         entries: list[Entry] = []
         for i, r in enumerate(active, start=1):
-            common = dict(
+            fields = dict(
                 title=f"{self.plan.title} — clip {i}",
                 clip_of=self.plan.title, clip_index=i,
                 clip_start=r.start, clip_end=r.end,
                 clip_actual_start=(r.actual_start if r.actual_start is not None
                                    else -1.0),
                 out_dir=out_dir, duration=r.length,
-                spec_label=f"{r.label}  ·  {C.format_timestamp(r.length)}",
-                **self._entry_extras(),
+                spec_label=(f"Clip {r.label}  ·  "
+                            f"{C.format_timestamp(r.length)}  ·  lossless"),
+                url=self.plan.url,
             )
             if self.plan.is_local:
-                entries.append(Entry(kind="clip_local",
-                                     source_path=self.plan.source_path,
-                                     url=self.plan.url, **common))
+                fields.update(kind="clip_local",
+                              source_path=self.plan.source_path)
             else:
-                entries.append(Entry(kind="clip_remote", url=self.plan.url,
-                                     mode="both", choice_kind="preset",
-                                     quality=choice.quality, codec=choice.codec,
-                                     selector=choice.selector(),
-                                     sort=choice.sort(),
-                                     container=self.st.container,
-                                     speed_mbps=self.st.speed_limit_mbps,
-                                     **common))
+                fields.update(kind="clip_remote", mode="both",
+                              choice_kind="preset", quality=choice.quality,
+                              codec=choice.codec, selector=choice.selector(),
+                              sort=choice.sort(), container=self.st.container,
+                              speed_mbps=self.st.speed_limit_mbps)
+            fields.update(self._entry_extras(r))
+            entries.append(Entry(**fields))
         self.queue_requested.emit(entries)
         self.go_to_queue.emit()
 
-    def _entry_extras(self) -> dict:
-        """Extra Entry fields; the Vertical page adds its crop."""
+    def _entry_extras(self, r: ClipRange) -> dict:
+        """Extra Entry fields for clip *r*; the Custom page adds its own."""
         return {}

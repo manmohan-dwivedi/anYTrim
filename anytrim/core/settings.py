@@ -106,9 +106,9 @@ class Settings:
     # One request to api.github.com at start-up. Off means anYTrim makes
     # no network request of its own until "Check for updates" is pressed.
     check_updates: bool = True
-    # Vertical clips: False sizes them for a slow PC (3 per batch, one
-    # render at a time), True for a fast one (8, two at once).
-    vertical_powerful: bool = False
+    # Custom clips are sized to the PC: "auto" follows what core/device.py
+    # recommends for this machine; "low" or "high" is the user's override.
+    custom_mode: str = "auto"
 
     @classmethod
     def load(cls) -> "Settings":
@@ -118,6 +118,8 @@ class Settings:
             except (json.JSONDecodeError, OSError):
                 return cls()
             known = {f.name for f in fields(cls)}
+            if raw.get("vertical_powerful") and "custom_mode" not in raw:
+                raw["custom_mode"] = "high"   # the 1.1.0-alpha switch
             st = cls(**{k: v for k, v in raw.items() if k in known})
             # A browser that is not installed breaks every link (yt-dlp
             # stops at "could not find ... cookies database"), so drop it.

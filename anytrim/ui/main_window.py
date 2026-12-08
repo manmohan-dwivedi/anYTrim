@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
@@ -92,7 +94,7 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage(self.st, self.tools,
                                           live_jobs=self._live_jobs)
 
-        # The Clips tab holds two pages behind its Lossless/Vertical switch.
+        # The Clips tab holds two pages behind its Lossless/Custom switch.
         self.clips_stack = QStackedWidget()
         self.clips_stack.addWidget(self.clips_page)
         self.clips_stack.addWidget(self.vertical_page)
@@ -307,18 +309,14 @@ class MainWindow(QMainWindow):
 
     def _redownload(self, entries: list[Entry]) -> None:
         """Queue fresh copies with the same settings as before."""
-        fresh = []
-        for old in entries:
-            e = Entry(
-                url=old.url, title=old.title, uploader=old.uploader,
-                duration=old.duration, thumbnail=old.thumbnail,
-                mode=old.mode, choice_kind=old.choice_kind, quality=old.quality,
-                codec=old.codec, video_id=old.video_id, audio_id=old.audio_id,
-                selector=old.selector, sort=old.sort, spec_label=old.spec_label,
-                container=old.container, audio_format=old.audio_format,
-                speed_mbps=old.speed_mbps, out_dir=old.out_dir or self.st.download_dir,
-            )
-            fresh.append(e)
+        # Copy everything that describes the job and reset only the outcome.
+        # Listing fields by hand dropped a clip's range and crop, so "again"
+        # on a failed clip downloaded the whole video, uncropped.
+        fresh = [replace(old, id=Entry().id, state="queued", filepath="",
+                         filesize=0, downloaded=0, error="",
+                         added_at=time.time(), finished_at=0.0,
+                         out_dir=old.out_dir or self.st.download_dir)
+                 for old in entries]
         self._enqueue_many(fresh)
         self.go(PAGE_QUEUE)
 

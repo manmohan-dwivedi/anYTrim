@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from ..core import device
 from ..core.downloader import DownloadResult, Progress, folder_error
 from ..core.history import Entry, History
 from ..core.jobs import clip_output_path, clip_paths, request_for, run_entry
@@ -127,7 +128,8 @@ class JobManager(QObject):
         limit = max(1, int(self.st.max_parallel_jobs))
         # A render already uses every core, so running more at once only
         # slows each one down; downloads are not limited by this.
-        renders = 2 if self.st.vertical_powerful else 1
+        renders = device.profile_for(self.st.custom_mode,
+                                       device.cached()).renders
         for job in list(self.jobs.values()):
             if self.active_count() >= limit:
                 return

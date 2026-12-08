@@ -417,6 +417,95 @@ check("the failure note is not persisted",
 CONFIG_PATH.write_text('{"container": "mp4"', encoding="utf-8")
 check("a truncated file falls back to defaults",
       Settings.load().container == Settings().container)
+CONFIG_PATH.write_text('{"vertical_powerful": true}', encoding="utf-8")
+check("the alpha's Powerful PC switch carries over as High-end",
+      Settings.load().custom_mode, "high")
+CONFIG_PATH.write_text('{}', encoding="utf-8")
+check("a fresh install sizes custom clips automatically",
+      Settings.load().custom_mode, "auto")
+
+
+section("Custom clips: device fit, sizes, encoders, labels")
+
+from anytrim.core import device as D                              # noqa: E402
+
+check("a dual-core with 4 GB gets Low-end",
+      D.recommend(D.Device(2, 3.8, "libx264")), "low")
+check("a single core is below the minimum",
+      D.recommend(D.Device(1, 8.0, "libx264")), "none")
+check("2 GB of memory is below the minimum",
+      D.recommend(D.Device(4, 2.0, "libx264")), "none")
+check("8 cores and 16 GB get High-end",
+      D.recommend(D.Device(8, 15.9, "libx264")), "high")
+check("4 cores, 8 GB and a graphics encoder get High-end",
+      D.recommend(D.Device(4, 7.9, "h264_nvenc")), "high")
+check("4 cores and 8 GB with no encoder stay Low-end",
+      D.recommend(D.Device(4, 7.9, "libx264")), "low")
+check("unknown memory does not block High-end",
+      D.recommend(D.Device(12, 0.0, "libx264")), "high")
+check("Auto follows the device; an override wins",
+      (D.profile_for("auto", D.Device(1, 2.0, "libx264")).key,
+       D.profile_for("high", D.Device(1, 2.0, "libx264")).key,
+       D.profile_for("auto", None).key), ("none", "high", "low"))
+check("the summary names the encoder",
+      D.Device(8, 16.0, "h264_nvenc").summary(),
+      "8 cores · 16 GB memory · NVIDIA video encoder")
+check("memory is read on this PC", D.ram_gb() > 0.5)
+
+check("9:16 at 1080 is exactly 1080x1920",
+      C.out_dims(1214, 2160, 1080, 9 / 16), (1080, 1920))
+check("1:1 at 480 is 480x480", C.out_dims(900, 900, 480, 1.0), (480, 480))
+check("16:9 at 720 is 1280x720", C.out_dims(3840, 2160, 720, 16 / 9),
+      (1280, 720))
+check("a free crop keeps its own shape", C.out_dims(1000, 500, 720), (1440, 720))
+check("resolution 0 keeps the old rule (crop size, long side 1920)",
+      C.out_dims(1214, 2160, 0), C.output_size(1214, 2160))
+check("a very wide free crop is capped at 3840 on the long side",
+      max(C.out_dims(4000, 200, 1440)), 3840)
+_r = ClipRange(5, 1, aspect="1:1", crop=(0.1, 0.1, 0.5, 0.5), res=480)
+check("normalising a clip keeps its custom settings",
+      (_r.normalised().start, _r.normalised().aspect, _r.normalised().crop,
+       _r.normalised().res), (1, "1:1", (0.1, 0.1, 0.5, 0.5), 480))
+
+_t = Toolchain(ytdlp="yt-dlp", ffmpeg="ffmpeg")
+_a = C.vertical_args(_t, "in.mkv", "out.mp4", 1.0, 2.0, (0, 0, 608, 1080),
+                     (720, 1280), 30, "h264_nvenc")
+check("NVENC: nv12, the size asked for, frame rate capped",
+      ("h264_nvenc" in _a, "format=nv12" in _a[_a.index("-vf") + 1],
+       "scale=720:1280" in _a[_a.index("-vf") + 1],
+       _a[_a.index("-fpsmax") + 1]), (True, True, True, "30"))
+_a = C.vertical_args(_t, "in.mkv", "out.mp4", 1.0, 2.0, (0, 0, 608, 1080),
+                     None, 0, "libx264", "superfast", 4)
+check("x264: planar 4:2:0, the preset, a thread cap, no frame-rate cap",
+      ("format=yuv420p" in _a[_a.index("-vf") + 1],
+       _a[_a.index("-preset") + 1], _a[_a.index("-threads") + 1],
+       "-fpsmax" in _a), (True, "superfast", "4", False))
+check("every encoder has settings",
+      all(C.encoder_args(e)[1] == e for e in D.HW_ENCODERS + ("libx264",)))
+
+_dl = Entry(kind="download", mode="both", duration=3725.0,
+            spec_label="1080p · AV1 · mkv")
+_cl = Entry(kind="clip_remote", clip_start=1141, clip_end=1441,
+            quality="1080", spec_label="19:01 → 24:01  ·  05:00")
+_cu = Entry(kind="clip_remote", vertical=True, shape="9:16", out_short=1080,
+            clip_start=303, clip_end=603)
+check("History types: video, clip, custom clip, audio",
+      (_dl.type_label, _cl.type_label, _cu.type_label,
+       Entry(mode="audio").type_label),
+      ("Video", "Clip", "Custom clip", "Audio"))
+check("History length: a download's duration, a clip's range",
+      (_dl.length_label, _cl.length_label),
+      ("1:02:05", "19:01 → 24:01  ·  05:00"))
+check("History quality: the format, not the range",
+      (_dl.quality_label, _cl.quality_label, _cu.quality_label,
+       Entry(kind="clip_local").quality_label),
+      ("1080p · AV1 · mkv", "1080p · lossless", "9:16 · 1080p",
+       "Original · lossless"))
+_cl.state, _cl.filesize, _cl.downloaded = "failed", 990_000_000, 5_000
+check("a failed job shows no size, not its estimate", _cl.size_label, "—")
+_cl.state = "running"
+check("a running job shows progress against the estimate",
+      _cl.size_label.endswith("of ~944.1 MB"), _cl.size_label)
 
 
 section("Vertical clips")
@@ -488,8 +577,8 @@ if _real.ffmpeg and C._ffprobe_path(_real):
         crop_x=0.0, crop_y=0.0, crop_w=0.3164, crop_h=1.0))
     check("a vertical clip renders", _res.ok, _res.error)
     if _res.ok:
-        check("it is named '... vertical.mp4'",
-              _res.filepath.endswith(" vertical.mp4"))
+        check("it is named '... custom.mp4'",
+              _res.filepath.endswith(" custom.mp4"))
         _sz = C.probe_size(_real, _res.filepath)
         check("it is the crop asked for", _sz == (404, 720), str(_sz))
         _len = C.probe_duration(_real, _res.filepath) or 0
@@ -509,6 +598,39 @@ if _real.ffmpeg and C._ffprobe_path(_real):
     _sz = C.probe_size(_real, _res.filepath) if _res.ok else None
     check("a 9:16 crop stays 9:16 on a source of another shape",
           _sz == (270, 480), str(_sz))
+    # A custom clip as the page queues it: 1:1, 480p, 60 fps capped to 30.
+    _src60 = _vd / "sixty.mkv"
+    subprocess.run([_real.ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=1280x720:rate=60:duration=2", "-c:v",
+                    "libx264", str(_src60)], check=True,
+                   creationflags=_tools_mod.CREATE_NO_WINDOW)
+    _sq = C.fit_rect(16 / 9, 1.0)
+    _custom = Entry(kind="clip_local", source_path=str(_src60), title="sixty",
+                    clip_of="sixty", clip_index=1, clip_start=0.0,
+                    clip_end=1.0, out_dir=str(_vd), vertical=True,
+                    crop_x=_sq[0], crop_y=_sq[1], crop_w=_sq[2],
+                    crop_h=_sq[3], crop_aspect=1.0, shape="1:1",
+                    out_short=480, fps_cap=30, render_mode="low")
+    _res = run_entry(_real, Settings(), _custom)
+    check("a custom 1:1 480p clip renders", _res.ok, _res.error)
+    _fps = subprocess.run(
+        [C._ffprobe_path(_real), "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0",
+         _res.filepath], capture_output=True, text=True,
+        creationflags=_tools_mod.CREATE_NO_WINDOW).stdout.strip()
+    check("...at exactly 480x480 and 30 fps from a 60 fps source",
+          (C.probe_size(_real, _res.filepath), _fps), ((480, 480), "30/1"))
+    check(f"...using {D.hardware_encoder(_real)} on this PC", True)
+    # A graphics encoder that fails mid-job falls back to the processor.
+    import anytrim.core.jobs as _jobs_mod                         # noqa: E402
+    _real_hw = _jobs_mod.hardware_encoder
+    _jobs_mod.hardware_encoder = lambda tools: "h264_bogus"
+    _custom.clip_index = 2
+    _res = run_entry(_real, Settings(), _custom)
+    _jobs_mod.hardware_encoder = _real_hw
+    check("a broken graphics encoder falls back to x264 and still works",
+          (_res.ok, C.probe_size(_real, _res.filepath) if _res.ok else None),
+          (True, (480, 480)))
 else:
     print("  skip  real vertical render (ffmpeg not found)")
 

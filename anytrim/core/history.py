@@ -19,6 +19,7 @@ import uuid
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from .formats import human_size
 from .settings import config_dir
 
 HISTORY_PATH = config_dir() / "history.json"
@@ -45,14 +46,18 @@ class Entry:
     clip_index: int = 0            # 1-based, for naming and ordering
     clip_actual_start: float = -1.0  # after keyframe snap; -1 = unknown
     clip_of: str = ""              # title of the source video
-    # Cropped (Vertical) clip, re-encoded. The crop is a rectangle in
-    # fractions of the frame; see core/clips.py.
+    # A custom clip ("vertical" is its 1.1.0-alpha name), re-encoded. The
+    # crop is a rectangle in fractions of the frame; see core/clips.py.
     vertical: bool = False
     crop_x: float = 0.0
     crop_y: float = 0.0
     crop_w: float = 1.0
     crop_h: float = 1.0
     crop_aspect: float = 0.0       # width/height to keep, 0 = free shape
+    shape: str = ""                # the editor's name for it: "9:16", "Free"
+    out_short: int = 0             # output resolution, short side; 0 = old rule
+    fps_cap: int = 0               # highest frame rate kept; 0 = source's
+    render_mode: str = ""          # device profile it was sized for (low, high)
 
     # What was asked for (enough to repeat the download exactly).
     mode: str = "both"
@@ -118,6 +123,50 @@ class Entry:
             return Path(self.filepath).stat().st_size if self.file_exists else 0
         except OSError:
             return 0
+
+    # -- what the History table shows ---------------------------------------
+    @property
+    def type_label(self) -> str:
+        if self.is_clip:
+            return "Custom clip" if self.vertical else "Clip"
+        return "Audio" if self.mode == "audio" else "Video"
+
+    @property
+    def length_label(self) -> str:
+        """A clip's range and length; a download's duration."""
+        def ts(secs: float) -> str:
+            m, s = divmod(int(max(0.0, secs)), 60)
+            h, m = divmod(m, 60)
+            return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+        if self.is_clip:
+            return (f"{ts(self.clip_start)} → {ts(self.clip_end)}  ·  "
+                    f"{ts(self.clip_length)}")
+        return ts(self.duration) if self.duration else "—"
+
+    @property
+    def quality_label(self) -> str:
+        if self.vertical:
+            res = f"{self.out_short}p" if self.out_short else "re-encoded"
+            return f"{self.shape} · {res}" if self.shape else res
+        if self.kind == "clip_local":
+            return "Original · lossless"
+        if self.kind == "clip_remote":
+            q = "Best" if self.quality in ("", "best") else f"{self.quality}p"
+            return f"{q} · lossless"
+        # Old clip rows kept their range here; downloads keep the format.
+        return self.spec_label or "—"
+
+    @property
+    def size_label(self) -> str:
+        """On-disk size when the file exists, progress while running; a
+        failed or cancelled job shows nothing rather than its estimate."""
+        if self.file_exists:
+            return human_size(self.size_on_disk)
+        if self.state == "running" and self.filesize:
+            return (f"{human_size(self.downloaded)} of "
+                    f"~{human_size(self.filesize)}" if self.downloaded
+                    else f"~{human_size(self.filesize)}")
+        return "—"
 
     def age_label(self) -> str:
         secs = max(0, time.time() - (self.finished_at or self.added_at))

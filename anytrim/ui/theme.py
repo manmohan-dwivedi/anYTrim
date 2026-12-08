@@ -326,7 +326,7 @@ QFrame#SegWrap {{
     border-radius: 9px;
 }}
 
-/* ---------- hero: the Vertical clips card -------------------------- */
+/* ---------- hero: the Custom clips card -------------------------- */
 
 /* Alpha washes, so one rule tints both themes. */
 QFrame#Hero {{
@@ -360,7 +360,7 @@ QFrame#Hero QLabel#HeroWarn {{
     font-weight: 600;
 }}
 
-/* The Vertical side of the Clips mode switch: the hero, so it glows. */
+/* The Custom side of the Clips mode switch: the hero, so it glows. */
 QPushButton#SegOn {{
     background: transparent;
     border: 1px solid transparent;

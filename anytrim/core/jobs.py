@@ -11,14 +11,16 @@ display attached.
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Callable
 
 from .clips import (
-    clip_filename, clip_folder, crop_pixels, fit_rect, probe_duration,
-    probe_size, vertical_args,
+    clip_filename, clip_folder, crop_pixels, fit_rect, out_dims,
+    probe_duration, probe_size, vertical_args,
 )
+from .device import PROFILES, hardware_encoder
 from .downloader import (
     DownloadRequest, DownloadResult, Progress, run_download, run_ffmpeg,
     run_local_clip,
@@ -130,7 +132,7 @@ def run_entry(
 
 def vertical_output_path(entry: Entry) -> Path:
     folder, stem = clip_paths(entry)
-    return folder / f"{stem} vertical.mp4"
+    return folder / f"{stem} custom.mp4"
 
 
 def run_vertical(
@@ -140,11 +142,11 @@ def run_vertical(
     on_progress: ProgressHook | None = None,
     stop_event: threading.Event | None = None,
 ) -> DownloadResult:
-    """Crop one clip (9:16 or any shape) and re-encode it.
+    """Crop and resize one custom clip (9:16 or any shape), re-encoded.
 
     A local source is read directly. A URL is first fetched losslessly, as
     an ordinary remote clip would be, into a temporary file next to the
-    output; that file is deleted once the vertical clip is written.
+    output; that file is deleted once the custom clip is written.
     """
     if not tools.ffmpeg:
         return DownloadResult(False, -1, "", "ffmpeg was not found.")
@@ -186,9 +188,22 @@ def run_vertical(
             x, y, w, h = fit_rect(size[0] / size[1], entry.crop_aspect,
                                   min(1 / w, 1 / h), x + w / 2, y + h / 2)
         box = crop_pixels(*size, (x, y, w, h))
-        cmd = vertical_args(tools, source, str(out), begin, length, box)
-        return run_ffmpeg(cmd, str(out), length, on_progress, stop_event,
-                          low_priority=True)
+        dims = out_dims(box[2], box[3], entry.out_short,
+                        entry.crop_aspect or None)
+        prof = PROFILES.get(entry.render_mode, PROFILES["low"])
+        threads = max(1, (os.cpu_count() or 2) // 2) if prof.half_threads else 0
+        encoder = hardware_encoder(tools)
+        while True:
+            cmd = vertical_args(tools, source, str(out), begin, length, box,
+                                dims, entry.fps_cap, encoder,
+                                prof.x264_preset, threads)
+            res = run_ffmpeg(cmd, str(out), length, on_progress, stop_event,
+                             low_priority=True)
+            # A graphics driver can refuse mid-way (busy, asleep, updated):
+            # the processor encoder always works, so fall back to it.
+            if res.ok or res.cancelled or encoder == "libx264":
+                return res
+            encoder = "libx264"
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)

@@ -65,7 +65,7 @@ button. Click it.
 > with the one on the release page:
 >
 > ```powershell
-> Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
+> Get-FileHash .\anYTrim-Setup-1.0.6.exe -Algorithm SHA256
 > ```
 >
 > Never disable SmartScreen, and never add an antivirus exclusion, to
@@ -324,57 +324,85 @@ to the second. **Fit** returns to the whole video. **Rows −/+** makes the
 clip lanes taller or shorter, which helps when you have many overlapping
 clips. The whole page scrolls.
 
-### Vertical clips — the Mode switch
+### Custom clips — the Mode switch
 
-For Shorts, Reels and TikTok, flip **Mode** at the top of the Clips tab from
-**Lossless clips** to **Vertical clips**. The loaded video and your clips
-come along; flip back and they return. Vertical mode is the same page with
-one addition, a crop: every source, the link box, the timeline, the table
-and the preview work exactly the same. It is also the one thing anYTrim does
-that is **not** lossless — a crop changes which pixels exist, so every clip
-is re-rendered on your computer as an H.264 `.mp4`. A red note under the
-switch says so.
+*New in 1.1.0-alpha; not in the 1.0.6 release.*
+
+Lossless clips are exact copies: instant, and nothing about the picture can
+change. When you want a clip in another shape or size — 9:16 for Shorts,
+Reels and TikTok, a square, a 1080p cut-out of a 4K video — flip **Mode** at
+the top of the Clips tab to **Custom clips**. The loaded video and your clips
+come along; flip back and they return. Every source, the link box, the
+timeline, the table and the preview work exactly as on the lossless page.
+
+Custom clips are the one thing anYTrim does that is **not** lossless: each
+clip is re-rendered on your computer as an H.264 `.mp4`. A red note on the
+page says so.
 
 Ways in: flip the switch with a video already loaded, open a file or paste a
-link in vertical mode, or fetch a link on the Download tab and press
-**Vertical clip…**.
+link in custom mode, or fetch a link on the Download tab and press
+**Custom clip…**.
 
-**Click and go:** a centred, full-height 9:16 crop is ready as soon as a
-video loads. Press **Create** and you are done.
+**Click and go:** every clip starts as a centred, full-height 9:16 at the
+resolution your PC is set up for. Press **Create** and you are done.
 
-To frame it yourself, use the crop window drawn on the preview:
+**Every clip can be different.** Select a clip in the table or on the
+timeline, then set it on the bar above the preview:
 
-- **Drag inside** the window to move it.
-- **Drag a corner or an edge** to resize it. With a shape picked, it keeps
-  that shape.
-- **Mouse wheel** or the **Zoom** slider zooms in and out.
-- **Double-click** or **Reset** puts it back to the largest window of that
-  shape, centred.
-- The shape buttons above the preview pick **9:16**, **1:1**, **4:5** or
-  **16:9**. **Free** unlocks it, so any edge moves on its own.
+| Control | What it does |
+|---|---|
+| **9:16 · 1:1 · 4:5 · 16:9** | Locks the crop to that shape. |
+| **Original** | Keeps the whole frame in the source's own shape (resize only). |
+| **Free** | Unlocks the crop, so any edge moves on its own. |
+| **Resolution** | The clip's short side: 480p, 720p, 1080p (and 1440p on a high-end PC). 9:16 at 1080p is exactly 1080×1920. |
+| **Zoom** | Zooms the crop in and out; so does the mouse wheel. |
+| **Frame / Result** | Frame shows the whole picture with the crop on it; Result shows only what the finished clip will contain. |
+| **Reset** | The largest crop of this shape, centred. Double-click the preview does the same. |
+| **Apply to all** | Gives every clip this clip's shape, crop and resolution. |
 
-The IN/OUT thumbnails show the same crop, and you can frame it before
-pressing Play: the IN frame appears on the big preview. The crop follows the
-real picture, so a 4:3 or portrait source is framed correctly inside its
-black bars. One crop applies to every clip.
+On the preview, **drag inside** the crop to move it and **drag a corner or
+an edge** to resize it. The IN/OUT thumbnails show the same crop, so you can
+frame a clip before pressing Play. The crop follows the real picture, so a
+4:3 or portrait source is framed correctly inside its black bars.
 
-**Standard PC / Powerful PC** (top right) sizes the work for your computer:
+New clips copy the selected clip's settings, so set the first one up and the
+rest follow. The **Output** column of the table shows each clip's shape and
+exact size, and says **upscaled** when you ask for more pixels than the crop
+holds (the clip will look softer and take longer).
 
-| | Clips per batch | Rendering at once |
-|---|---|---|
-| **Standard PC** (default) | up to 3 — flipping to vertical keeps the first 3 | one |
-| **Powerful PC** — 6+ cores, 16 GB | up to 8 | two |
+Keys after clicking the clip table or the timeline: **Space** plays or stops, **I** / **O** set
+the selected clip's IN / OUT at the playhead, **Delete** removes it.
+Right-click a clip for **Duplicate** and **Remove**. These work on the
+lossless page too.
 
-A render already uses every core, so running more at once only slows each
-one down. Downloads in the queue are not affected by this limit.
+#### Sized for your PC
 
+The page checks your computer when it opens — processor cores, memory, and
+whether its graphics chip has a working video encoder — and shows what it
+found under the title. **Auto** (the default) uses what it recommends; you
+can override it with **Low-end PC** or **High-end PC**.
+
+| | Clips per batch | Resolution | Frame rate | Rendering at once | Link source |
+|---|---|---|---|---|---|
+| **High-end** — 8+ cores and 16 GB, or 4+ cores, 8 GB and a graphics encoder | up to 10 | 1080p (up to 1440p) | as the source | two | up to 1440p VP9 |
+| **Low-end** — anything else that meets the minimum | up to 5 | 720p (up to 1080p) | capped at 30 | one, using half the cores | up to 1080p H.264 |
+| **Below the minimum** — fewer than 2 cores or under 4 GB | up to 2 | 720p | capped at 30 | one, using half the cores | up to 1080p H.264 |
+
+On a PC below the minimum the page says custom clips are not recommended:
+lossless clips work fine there.
+
+- A graphics encoder (NVIDIA, Intel Quick Sync or AMD) is used when one
+  works, which is much faster and leaves the processor free. If it fails
+  mid-clip, the clip is rendered again on the processor automatically.
+- From a link, only the clip's own seconds are downloaded, at the quality
+  in the table above, then re-rendered. A 4K60 AV1 stream is never fetched
+  for a 720p clip.
 - The IN point is **exact** — re-rendering removes the keyframe snap, so
   there is no **Check keyframes** button here.
-- Files are named `… vertical.mp4`, beside your normal clips. The long side
-  is capped at 1920 px, so a 4K source comes out at 1080×1920 for 9:16;
-  smaller crops keep their own size.
-- Rendering runs at low priority, so the PC stays usable. On a slow machine,
-  keep **Standard PC** and use a 1080p source. **Check minimum
+- Files are named `… custom.mp4`, beside your normal clips. History shows
+  them as **Custom clip** with their shape and resolution.
+- Rendering runs at low priority, so the PC stays usable. Downloads in the
+  queue are not held back by the render limit. **Check minimum
   requirements** jumps to the full list at the bottom of the page.
 
 ### Where clips are saved

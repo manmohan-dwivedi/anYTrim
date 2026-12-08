@@ -314,7 +314,8 @@ class _NoStream:
 clips_mod.StreamUrlWorker = _NoStream                              # type: ignore
 cp, vp = w1.clips_page, w1.vertical_page
 check("the Clips page is not vertical and adds nothing to an entry",
-      (cp.vertical, cp._entry_extras(), cp.snap_btn.isHidden()),
+      (cp.vertical, cp._entry_extras(clips_mod.ClipRange()),
+       cp.snap_btn.isHidden()),
       (False, {}, False))
 check("one Clips tab: no separate Vertical tab",
       [b.text().split(" (")[0] for b in w1.nav], ["Download", "Clips", "Queue",
@@ -384,8 +385,10 @@ check("a folder Windows will not create is explained, not swallowed",
 cp.plan.out_dir = _keep
 cp.queue_requested.disconnect(_sent0.append)
 
-section("Mode switch: Vertical keeps the video, warning shown, crop editor")
-cp.plan.ranges = [clips_mod.ClipRange(10 * i, 10 * i + 5) for i in range(5)]
+section("Mode switch: Custom keeps the video, warning shown, crop editor")
+w1.st.custom_mode = "low"
+vp._apply_profile()
+cp.plan.ranges = [clips_mod.ClipRange(10 * i, 10 * i + 5) for i in range(7)]
 cp._sync_all()
 cp.mode_seg.set_value("vertical")
 cp._on_mode("vertical")
@@ -394,10 +397,10 @@ check("flipping the switch shows the vertical page and fades it in",
        w1.clips_stack.currentWidget() is vp, vp.graphicsEffect() is not None,
        vp.mode_seg.value(), cp.mode_seg.value()),
       (True, True, True, "vertical", "lossless"))
-check("...the video comes along, trimmed to 3 clips, with a note",
+check("...the video comes along, trimmed to Low-end's 5 clips, with a note",
       (vp.plan.url, vp.plan.title, len(vp.plan.ranges), vp.count.value(),
-       "3" in vp.note_lab.text()),
-      (_info.url, "Linked video", 3, 3, True))
+       "5" in vp.note_lab.text()),
+      (_info.url, "Linked video", 5, 5, True))
 check("...as copies, not shared with the lossless page",
       vp.plan.ranges[0] is not cp.plan.ranges[0], True)
 spin(lambda: vp.graphicsEffect() is None, 1500)
@@ -405,9 +408,10 @@ check("the fade is removed once done", vp.graphicsEffect(), None)
 check("vertical, crop always on, keyframe check hidden",
       (vp.vertical, vp.screen.interactive, vp.snap_btn.isHidden(),
        vp.screen.rect_f is not None), (True, True, True, True))
-check("Standard PC by default: 3 clips at most",
-      (vp.power_seg.value(), vp.count.maximum(), vp.gen_count.maximum()),
-      ("standard", 3, 3))
+check("custom clips are named Custom, Low-end allows 5",
+      (vp.mode_seg._group.button(1).text(), vp.power_seg.value(),
+       vp.count.maximum(), vp.gen_count.maximum()),
+      ("Custom clips", "low", 5, 5))
 
 from PySide6.QtGui import QImage                                   # noqa: E402
 _img = QImage(480, 270, QImage.Format_RGB32)
@@ -416,42 +420,138 @@ vp.screen.set_image(_img)
 vp.screen.resize(640, 360)
 
 
+def _click(seg, key):
+    """Press a segment as a user would (set_value alone emits nothing)."""
+    seg._group.button(seg._keys.index(key)).click()
+
+
 def _px_aspect(r, src=16 / 9):
     return round(r[2] * src / r[3], 3)
 
 
+def _crop(i=None):
+    r = vp.plan.ranges[vp.timeline.current if i is None else i]
+    return vp._crop_of(r)
+
+
+vp._select_row(0)
 check("default is a centred, full-height 9:16: click and go",
-      (_px_aspect(vp.crop_rect), round(vp.crop_rect[3], 3),
-       round(vp.crop_rect[0] + vp.crop_rect[2] / 2, 3)), (0.562, 1.0, 0.5))
+      (_px_aspect(_crop()), round(_crop()[3], 3),
+       round(_crop()[0] + _crop()[2] / 2, 3)), (0.562, 1.0, 0.5))
 check("every frame view shows the same crop",
-      (vp.in_thumb.rect_f, vp.out_thumb.rect_f),
-      (vp.crop_rect, vp.crop_rect))
+      (vp.in_thumb.rect_f, vp.out_thumb.rect_f), (_crop(), _crop()))
 vp.crop_zoom.setValue(200)
 check("zoom 200% halves the window and keeps 9:16",
-      (round(vp.crop_rect[3], 3), _px_aspect(vp.crop_rect)), (0.5, 0.562))
-vp.screen._emit(vp.screen._moved(vp.crop_rect, -1.0, -1.0))
+      (round(_crop()[3], 3), _px_aspect(_crop())), (0.5, 0.562))
+vp.screen._emit(vp.screen._moved(_crop(), -1.0, -1.0))
 check("dragging past the corner stops at the frame edge",
-      (round(vp.crop_rect[0], 3), round(vp.crop_rect[1], 3)), (0.0, 0.0))
+      (round(_crop()[0], 3), round(_crop()[1], 3)), (0.0, 0.0))
 check("a locked corner drag keeps 9:16",
-      _px_aspect(vp.screen._resized(vp.crop_rect, "br", 0.2, 0.05)), 0.562)
-vp.aspect_seg.set_value("1:1")
-vp._on_aspect("1:1")
-check("switching to 1:1 reshapes the window", _px_aspect(vp.crop_rect), 1.0)
-vp.aspect_seg.set_value("Free")
-vp._on_aspect("Free")
-_r = vp.screen._resized(vp.crop_rect, "r", 0.1, 0.0)
+      _px_aspect(vp.screen._resized(_crop(), "br", 0.2, 0.05)), 0.562)
+
+section("Custom clips: every clip has its own shape, crop and resolution")
+check("...the crop belongs to clip 1 only",
+      (vp.plan.ranges[0].crop is not None, vp.plan.ranges[1].crop), (True, None))
+vp._select_row(1)
+check("selecting clip 2 shows its own (default) crop and label",
+      (round(_crop()[3], 3), vp.clip_lab.text(), vp.crop_zoom.value()),
+      (1.0, "Clip 2", 100))
+_click(vp.aspect_seg, "1:1")
+check("clip 2 switched to 1:1, clip 1 still 9:16",
+      (_px_aspect(_crop(1)), _px_aspect(_crop(0)), vp.plan.ranges[0].aspect),
+      (1.0, 0.562, "9:16"))
+vp.res_combo.setCurrentIndex(vp.res_combo.findData(480))
+check("clip 2 at 480p shows 480×480 in the Output column",
+      vp.table.item(1, clips_mod.COL_REAL).text().split("  ·  ")[:2],
+      ["1:1", "480×480"])
+check("...clip 1 still shows Low-end's default 720×1280",
+      vp.table.item(0, clips_mod.COL_REAL).text().split("  ·  ")[1],
+      "720×1280")
+_keep_size = vp.src_size
+vp.src_size = (640, 360)
+vp._changed(vp.plan.ranges[0])
+check("a 1080p clip of a small crop says it is upscaled",
+      "upscaled from 10" in vp.table.item(0, clips_mod.COL_REAL).text(),
+      True)
+vp.src_size = (7680, 4320)          # 200% of 8K: 1215 px wide, plenty
+vp._changed(vp.plan.ranges[0])
+check("...and a crop with pixels to spare does not",
+      "upscaled" in vp.table.item(0, clips_mod.COL_REAL).text(), False)
+vp.src_size = _keep_size
+vp._changed(vp.plan.ranges[0])
+check("Low-end offers up to 1080p, not 1440p",
+      [vp.res_combo.itemData(i) for i in range(vp.res_combo.count())],
+      [480, 720, 1080])
+_click(vp.aspect_seg, "Original")
+check("Original keeps the whole frame", _crop(1), (0.0, 0.0, 1.0, 1.0))
+_click(vp.aspect_seg, "Free")
+_r = vp.screen._resized(_crop(), "r", -0.1, 0.0)
 check("Free: an edge drag changes only that side",
-      (round(_r[2] - vp.crop_rect[2], 3), _r[3] == vp.crop_rect[3]),
-      (0.1, True))
-vp.aspect_seg.set_value("9:16")
+      (round(_crop()[2] - _r[2], 3), _r[3] == _crop()[3]), (0.1, True))
+_click(vp.aspect_seg, "1:1")
+vp._select_row(0)
+check("going back to clip 1 brings back its 9:16 and 200%",
+      (vp.aspect_seg.value(), vp.crop_zoom.value()), ("9:16", 200))
+_click(vp.view_seg, "result")
+check("Result view shows only the crop and stops editing",
+      (vp.screen.result, vp.screen._hit(vp.screen.rect().center()) is None
+       or vp.screen.result), (True, True))
+_click(vp.view_seg, "frame")
 vp._reset_crop()
 check("Reset goes back to the full-height 9:16",
-      (_px_aspect(vp.crop_rect), round(vp.crop_rect[3], 3)), (0.562, 1.0))
+      (_px_aspect(_crop()), round(_crop()[3], 3)), (0.562, 1.0))
+vp.count.setValue(vp.count.value() + 1)
+check("a new clip copies the selected clip's settings",
+      (vp.plan.ranges[-1].aspect, vp.plan.ranges[-1].res),
+      (vp.plan.ranges[0].aspect, vp.plan.ranges[0].res))
+vp._select_row(1)
+vp._apply_all()
+check("Apply to all gives every clip clip 2's shape",
+      {r.aspect for r in vp.plan.ranges}, {"1:1"})
+_n = len(vp.plan.ranges)
+vp._select_row(2)
+vp._duplicate_clip()
+check("Duplicate inserts a copy right after", (len(vp.plan.ranges),
+      vp.timeline.current, vp.plan.ranges[3].start == vp.plan.ranges[2].start),
+      (_n + 1 if _n < 5 else _n, 3 if _n < 5 else 2, _n < 5))
+_n = len(vp.plan.ranges)
+vp._remove_clip()
+check("Remove takes out the selected clip", len(vp.plan.ranges), _n - 1)
+from PySide6.QtGui import QShortcut as _QS                        # noqa: E402
+check("Space, I, O and Del belong to the table and the timeline only",
+      sorted({(sc.parent() is vp.table, sc.parent() is vp.timeline,
+               sc.key().toString()) for sc in vp.findChildren(_QS)}),
+      sorted({(o is vp.table, o is vp.timeline, k)
+              for o in (vp.table, vp.timeline)
+              for k in ("Space", "I", "O", "Del")}))
+_r0 = vp.plan.ranges[vp.timeline.current]
+_was = (_r0.start, _r0.end)
+vp._mark("in")
+check("I with nothing playing explains itself and moves nothing",
+      ((_r0.start, _r0.end), "Play a clip" in vp.note_lab.text()),
+      (_was, True))
+_keep_sig, _keep_state = vp._signature, vp.preview.state
+vp._signature = lambda: vp._bound                                 # type: ignore
+vp.preview.state = "playing"
+vp._bound_start = _was[0]
+vp._playhead = 1.5
+vp._mark("in")
+vp._playhead = 3.0
+vp._mark("out")
+check("I / O while playing set IN and OUT at the playhead",
+      (_r0.start, _r0.end), (_was[0] + 1.5, _was[0] + 1.5 + 1.5))
+vp._playhead = 0.01
+vp._mark("out")
+check("an OUT before the IN is refused", _r0.end, _was[0] + 3.0)
+vp.preview.state = _keep_state
+del vp._signature
+for r in vp.plan.ranges:
+    r.aspect, r.crop, r.res = "9:16", None, 0
 
 vp.preview_source = "portrait.mp4"
 vp._on_size("portrait.mp4", (1080, 1920))
 check("a portrait source: 9:16 is the whole frame, drawn inside the bars",
-      (tuple(round(v, 3) for v in vp.crop_rect), vp.screen.content_aspect),
+      (tuple(round(v, 3) for v in _crop()), vp.screen.content_aspect),
       ((0.0, 0.0, 1.0, 1.0), 0.5625))
 _f, _i = vp.screen.frame_rect(), vp.screen.image_rect()
 check("...the picture is the middle of the letterboxed frame",
@@ -460,7 +560,7 @@ check("...the picture is the middle of the letterboxed frame",
 vp._on_size("stale.mp4", (1920, 1080))
 check("a measurement for an old source is ignored", vp.src_aspect, 0.5625)
 vp._on_size("portrait.mp4", (1920, 1080))
-vp.screen._emit(vp.screen._moved(vp.crop_rect, -1.0, 0.0))
+vp.screen._emit(vp.screen._moved(_crop(), -1.0, 0.0))
 
 _sent: list = []
 for page in (cp, vp):
@@ -469,26 +569,62 @@ _src = _SANDBOX / "local.mkv"
 _src.write_bytes(b"x")
 vp.plan = clips_mod.ClipPlan(title="Local", source_path=str(_src),
                              out_dir=str(_SANDBOX), duration=60.0,
-                             ranges=[clips_mod.ClipRange(5, 15)])
+                             ranges=[clips_mod.ClipRange(5, 15),
+                                     clips_mod.ClipRange(20, 30, aspect="1:1",
+                                                         res=480)])
+vp.timeline.set_current(0)
+vp.screen._emit(vp.screen._moved(_crop(0), -1.0, 0.0))
 vp._create()                                    # must not wait on keyframes
 check("Create queues straight away, without a keyframe check",
       len(_sent), 1)
 _e = _sent[0][0] if _sent else None
-check("the queued clip carries the crop rectangle",
+check("the queued clip carries its own crop rectangle",
       _e and (_e.vertical, round(_e.crop_x, 3), round(_e.crop_y, 3),
               round(_e.crop_w, 3), round(_e.crop_h, 3)),
-      (True, 0.0, 0.0, round(vp.crop_rect[2], 3), 1.0))
+      (True, 0.0, 0.0, round(_crop(0)[2], 3), 1.0))
+_e2 = _sent[0][1] if _sent else None
+check("each clip keeps its shape, resolution and the device profile",
+      _e and _e2 and ((_e.shape, _e.out_short, _e.fps_cap, _e.render_mode),
+                      (_e2.shape, _e2.out_short, round(_e2.crop_aspect, 3))),
+      (("9:16", 720, 30, "low"), ("1:1", 480, 1.0)))
+check("History calls it a custom clip with its shape and resolution",
+      _e2 and (_e2.type_label, _e2.quality_label), ("Custom clip", "1:1 · 480p"))
+
+vp.plan = clips_mod.ClipPlan(title="Linked", url=_info.url, out_dir=str(_SANDBOX),
+                             duration=600.0, ranges=[clips_mod.ClipRange(5, 15)])
+_sent.clear()
+vp._create()
+_e = _sent[0][0] if _sent else None
+check("a link is fetched at 1080p H.264 for Low-end, not 4K AV1",
+      _e and (_e.kind, _e.quality, "height<=?1080" in _e.selector,
+              "vcodec:h264" in _e.sort or "h264" in _e.sort),
+      ("clip_remote", "1080", True, True))
 
 vp.count.setValue(3)
-vp.power_seg.set_value("powerful")
-vp._on_power("powerful")
-check("Powerful PC allows 8 and is remembered",
-      (vp.count.maximum(), w1.st.vertical_powerful), (8, True))
-vp.count.setValue(6)
-vp.power_seg.set_value("standard")
-vp._on_power("standard")
-check("back to Standard trims the batch to 3",
-      (vp.count.value(), len(vp.plan.ranges)), (3, 3))
+_click(vp.power_seg, "high")
+check("High-end allows 10, offers 1440p and is remembered",
+      (vp.count.maximum(), w1.st.custom_mode,
+       vp.res_combo.findData(1440) >= 0), (10, "high", True))
+vp.count.setValue(8)
+_click(vp.power_seg, "low")
+check("back to Low-end trims the batch to 5",
+      (vp.count.value(), len(vp.plan.ranges)), (5, 5))
+from anytrim.core import device as _D                             # noqa: E402
+_keep_dev = vp.device
+vp.device = _D.Device(1, 2.0, "libx264")
+w1.st.custom_mode = "auto"
+vp._apply_profile()
+check("a PC below the minimum: 2 clips, 720p at most, and says so",
+      (vp.count.value(), vp.count.maximum(),
+       [vp.res_combo.itemData(i) for i in range(vp.res_combo.count())],
+       "below the minimum" in vp.hero_warn.text(),
+       "not recommended" in vp.device_lab.text()),
+      (2, 2, [480, 720], True, True))
+vp.device = _keep_dev
+w1.st.custom_mode = "low"
+vp._apply_profile()
+check("the device line says what this PC is",
+      vp.device_lab.text().startswith(("This PC:", "Checking")), True)
 
 vp.scroll.verticalScrollBar().setValue(0)
 vp._show_requirements()
@@ -500,10 +636,10 @@ for page in (cp, vp):
 
 vp.mode_seg.set_value("lossless")
 vp._on_mode("lossless")
-check("flipping back shows lossless with the vertical page's clips",
-      (w1.clips_stack.currentWidget() is cp, cp.plan.source_path,
+check("flipping back shows lossless with the custom page's clips",
+      (w1.clips_stack.currentWidget() is cp, cp.plan.title,
        len(cp.plan.ranges), cp.snap_btn.isHidden()),
-      (True, str(_src), len(vp.plan.ranges), False))
+      (True, "Linked", len(vp.plan.ranges), False))
 w1._vertical_remote(_info)
 check("Download page -> Vertical clip opens Clips in vertical mode",
       (w1.pages.currentWidget() is w1.clips_stack,
@@ -542,7 +678,7 @@ check("a stalled link read gives up and reconnects",
 check("a local file gets no network options", _net("C:/v.mp4"), [])
 
 
-section("Queue: vertical renders are capped, downloads are not")
+section("Queue: custom renders are capped, downloads are not")
 _mgr = uijobs.JobManager(w1.tools, w1.st, w1.history)
 _started: list = []
 
@@ -558,16 +694,47 @@ for n, vert in (("v1", True), ("v2", True), ("v3", True), ("d1", False)):
     _mgr.adopt(Entry(url="https://example.invalid/" + n, title=n,
                      kind="clip_local" if vert else "download",
                      vertical=vert)).entry.state = "queued"
-w1.st.vertical_powerful = False
+w1.st.custom_mode = "low"
 _real_pump(_mgr)
-check("Standard PC: one render at a time, the download still starts",
+check("Low-end: one render at a time, the download still starts",
       sorted(_started), ["d1", "v1"])
-w1.st.vertical_powerful = True
+w1.st.custom_mode = "high"
 _real_pump(_mgr)
-check("Powerful PC: a second render starts", sorted(_started),
+check("High-end: a second render starts", sorted(_started),
       ["d1", "v1", "v2"])
-w1.st.vertical_powerful = False
+w1.st.custom_mode = "low"
 w1.st.max_parallel_jobs = 3
+
+
+section("Download again keeps a clip a clip")
+_again: list = []
+_keep_enq = w1.manager.enqueue
+w1.manager.enqueue = lambda e, autostart=True: _again.append(e)   # type: ignore
+_old = Entry(kind="clip_remote", url=_info.url, title="Linked — clip 3",
+             clip_of="Linked", clip_index=3, clip_start=1141.0,
+             clip_end=1441.0, vertical=True, crop_x=0.34, crop_w=0.32,
+             crop_aspect=9 / 16, shape="9:16", out_short=720, fps_cap=30,
+             render_mode="low", selector="bv*[height<=?1080]+ba/b",
+             state="failed", error="boom", filesize=990_000_000)
+w1._redownload([_old])
+w1.manager.enqueue = _keep_enq                                    # type: ignore
+_n = _again[0] if _again else None
+check("the retry is the same custom clip, not the whole video",
+      _n and (_n.kind, _n.clip_start, _n.clip_end, _n.vertical, _n.crop_x,
+              _n.shape, _n.out_short, _n.selector),
+      ("clip_remote", 1141.0, 1441.0, True, 0.34, "9:16", 720,
+       "bv*[height<=?1080]+ba/b"))
+check("...with a fresh id and a clean outcome",
+      _n and (_n.id != _old.id, _n.state, _n.error, _n.filesize),
+      (True, "queued", "", 0))
+
+
+section("History table: the columns say what they hold")
+_hp = w1.history_page
+check("columns", [_hp.table.horizontalHeaderItem(i).text()
+                  for i in range(_hp.table.columnCount())],
+      ["", "Status", "Title", "Type", "Length", "Quality", "Size", "When",
+       "Folder"])
 
 
 section("Closing mid-download asks first")

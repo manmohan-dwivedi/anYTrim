@@ -12,7 +12,7 @@ accurate, because trailing packets are simply dropped. You cannot have both
 bit-identical output and a frame-accurate IN point on long-GOP video --
 anything that claims otherwise is re-encoding.
 
-The one exception is opt-in: cropped (Vertical) clips, because a crop has
+The one exception is opt-in: custom clips (cropped, resized), because a crop has
 to be re-encoded. See "Cropped clips" at the bottom.
 """
 
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .tools import CREATE_NO_WINDOW, Toolchain
@@ -132,6 +132,12 @@ class ClipRange:
     # Filled in once we have probed the source; what the cut will REALLY
     # start at after snapping back to a keyframe.
     actual_start: float | None = None
+    # Custom clips only: this clip's shape (an ASPECTS key), its crop in
+    # fractions of the frame (None = the largest window of that shape,
+    # centred) and its output resolution as the short side (0 = default).
+    aspect: str = "9:16"
+    crop: "Rect | None" = None
+    res: int = 0
 
     def normalised(self, duration: float | None = None) -> "ClipRange":
         a, b = sorted((max(0.0, self.start), max(0.0, self.end)))
@@ -140,7 +146,7 @@ class ClipRange:
             b = min(b, duration)
         if b - a < 0.05:
             b = a + 0.05
-        return ClipRange(a, b, self.enabled, self.actual_start)
+        return replace(self, start=a, end=b)
 
     @property
     def length(self) -> float:
@@ -354,7 +360,7 @@ def local_cut_args(tools: Toolchain, source: str, out_path: str,
 
 
 # --------------------------------------------------------------------------
-# Cropped clips (Vertical, 9:16 by default) -- the opt-in exception
+# Custom clips (cropped and resized, 9:16 by default) -- the opt-in exception
 # --------------------------------------------------------------------------
 #
 # A crop changes which pixels exist, so it cannot be a stream copy. Cropped
@@ -370,11 +376,15 @@ def local_cut_args(tools: Toolchain, source: str, out_path: str,
 MAX_SIDE = 1920
 MIN_SIDE = 0.05           # smallest crop, as a fraction of the frame
 
-# Presets offered in the editor. None is free: any shape.
+# Presets offered in the editor. 0.0 is the source's own shape (a resize
+# with no crop until you zoom), None is free: any shape.
 ASPECTS: list[tuple[str, float | None]] = [
     ("9:16", 9 / 16), ("1:1", 1.0), ("4:5", 4 / 5), ("16:9", 16 / 9),
-    ("Free", None),
+    ("Original", 0.0), ("Free", None),
 ]
+# Output resolutions offered, by the short side: 1080 is 1080x1920 at 9:16.
+RESOLUTIONS = [480, 720, 1080, 1440]
+MAX_LONG = 3840
 
 Rect = tuple[float, float, float, float]
 
@@ -418,9 +428,44 @@ def output_size(w: int, h: int) -> tuple[int, int]:
     return _even(w * scale), _even(h * scale)
 
 
+def out_dims(w: int, h: int, short: int,
+             aspect: float | None = None) -> tuple[int, int]:
+    """The rendered size of a *w* x *h* crop at resolution *short*.
+
+    A locked shape gives exact numbers (9:16 at 1080 is 1080x1920, not the
+    1078x1920 rounding of the crop would give). *short* 0 keeps the old
+    rule: the crop's own size, long side capped at 1920.
+    """
+    if short <= 0:
+        return output_size(w, h)
+    ratio = aspect if aspect else w / max(1, h)
+    ow, oh = (short, short / ratio) if ratio <= 1 else (short * ratio, short)
+    scale = min(1.0, MAX_LONG / max(ow, oh))
+    return _even(round(ow * scale)), _even(round(oh * scale))
+
+
+def encoder_args(encoder: str, preset: str = "veryfast",
+                 threads: int = 0) -> list[str]:
+    """Video encoder settings at roughly the same visual quality."""
+    if encoder == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr",
+                "-cq", "23", "-b:v", "0"]
+    if encoder == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-preset", "medium",
+                "-global_quality", "23"]
+    if encoder == "h264_amf":
+        return ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp",
+                "-qp_i", "21", "-qp_p", "23", "-qp_b", "25"]
+    out = ["-c:v", "libx264", "-preset", preset, "-crf", "20"]
+    return out + (["-threads", str(threads)] if threads else [])
+
+
 def vertical_args(tools: Toolchain, source: str, out_path: str,
                   begin: float, length: float,
-                  box: tuple[int, int, int, int]) -> list[str]:
+                  box: tuple[int, int, int, int],
+                  size: tuple[int, int] | None = None, fps_cap: int = 0,
+                  encoder: str = "libx264", preset: str = "veryfast",
+                  threads: int = 0) -> list[str]:
     """Re-encode [begin, begin+length) cropped to *box*, as an H.264 .mp4.
 
     Re-encoding makes the IN point frame accurate as a side effect, so the
@@ -429,9 +474,11 @@ def vertical_args(tools: Toolchain, source: str, out_path: str,
     """
     x, y, w, h = box
     vf = f"crop={w}:{h}:{x}:{y}"
-    ow, oh = output_size(w, h)
+    ow, oh = size or output_size(w, h)
     if (ow, oh) != (w, h):
-        vf += f",scale={ow}:{oh}:flags=bicubic"
+        vf += f",scale={ow}:{oh}:flags=bicubic,setsar=1"
+    # Hardware encoders take nv12; x264 wants planar 4:2:0.
+    vf += ",format=" + ("yuv420p" if encoder == "libx264" else "nv12")
     return [
         tools.ffmpeg or "ffmpeg",
         "-hide_banner", "-nostdin", "-y",
@@ -440,8 +487,9 @@ def vertical_args(tools: Toolchain, source: str, out_path: str,
         "-i", source,
         "-t", f"{max(0.05, length):.3f}",
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-vf", vf + ",format=yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-vf", vf,
+        *(["-fpsmax", str(fps_cap)] if fps_cap else []),
+        *encoder_args(encoder, preset, threads),
         "-c:a", "aac", "-b:a", "160k",
         "-movflags", "+faststart",
         "-map_chapters", "-1",

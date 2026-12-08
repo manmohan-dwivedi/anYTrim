@@ -222,8 +222,8 @@ Useful context to give it at the start of a session:
 - `docs/LIMITATIONS.md` — so it does not propose "fixing" a deliberate
   constraint.
 
-Ask it to run `python tests\test_core.py` after any change; the suite is 62
-checks and takes about a second.
+Ask it to run `python tests\test_core.py` after any change; the suite is 169
+checks and takes a few seconds.
 
 A reasonable opening prompt:
 

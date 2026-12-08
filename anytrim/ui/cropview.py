@@ -58,6 +58,7 @@ class CropView(QWidget):
         self.rect_f: Rect | None = None      # None: no crop shown
         self.aspect: float | None = None     # pixel width/height when locked
         self.content_aspect: float | None = None   # source shape, if known
+        self.result = False                  # show only what the clip keeps
         self._drag: tuple[str, QPointF, Rect] | None = None
         self._bg, self._line, self._ink = (
             QColor("#1b1f2a"), QColor("#242836"), QColor("#8d94a6"))
@@ -80,6 +81,12 @@ class CropView(QWidget):
 
     def set_crop(self, r: Rect | None, aspect: float | None = None) -> None:
         self.rect_f, self.aspect = r, aspect
+        self.update()
+
+    def set_result(self, on: bool) -> None:
+        """Result view: just the cropped picture, shaped like the clip."""
+        self.result = on
+        self.setCursor(Qt.ArrowCursor)
         self.update()
 
     def set_content_aspect(self, aspect: float | None) -> None:
@@ -145,6 +152,9 @@ class CropView(QWidget):
 
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setClipPath(outer)
+        if self.result and self.rect_f is not None:
+            self._paint_result(p)
+            return
         p.drawImage(self.image_rect(), self.image)
         f = self.frame_rect()
         if self.rect_f is None:
@@ -180,16 +190,27 @@ class CropView(QWidget):
                 p.drawRoundedRect(QRectF(pt.x() - HANDLE / 2, pt.y() - HANDLE / 2,
                                          HANDLE, HANDLE), 2, 2)
 
+    def _paint_result(self, p: QPainter) -> None:
+        ir, c = self.image_rect(), self._crop_px()
+        sx = self.image.width() / ir.width()
+        sy = self.image.height() / ir.height()
+        src = QRectF((c.x() - ir.x()) * sx, (c.y() - ir.y()) * sy,
+                     c.width() * sx, c.height() * sy)
+        pixel_aspect = c.width() / max(1e-6, c.height())
+        p.drawImage(self._fit(QRectF(self.rect()).adjusted(6, 6, -6, -6),
+                              pixel_aspect), self.image, src)
+
     # ------------------------------------------------------------- mouse
     def mousePressEvent(self, e) -> None:                 # noqa: N802
-        if not self.interactive or e.button() != Qt.LeftButton:
+        if (not self.interactive or self.result
+                or e.button() != Qt.LeftButton):
             return
         hit = self._hit(e.position())
         if hit:
             self._drag = (hit, e.position(), self.rect_f)
 
     def mouseMoveEvent(self, e) -> None:                  # noqa: N802
-        if not self.interactive or self.rect_f is None:
+        if not self.interactive or self.result or self.rect_f is None:
             return
         if self._drag is None:
             hit = self._hit(e.position())
@@ -207,11 +228,11 @@ class CropView(QWidget):
         self._drag = None
 
     def mouseDoubleClickEvent(self, _e) -> None:          # noqa: N802
-        if self.interactive and self.rect_f is not None:
+        if self.interactive and not self.result and self.rect_f is not None:
             self.reset_requested.emit()
 
     def wheelEvent(self, e) -> None:                      # noqa: N802
-        if not self.interactive or self.rect_f is None:
+        if not self.interactive or self.result or self.rect_f is None:
             return e.ignore()
         self._emit(self.scaled(self.rect_f,
                                0.92 if e.angleDelta().y() > 0 else 1 / 0.92))

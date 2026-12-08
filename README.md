@@ -2,6 +2,14 @@
 
 <img src="docs/images/banner.png" alt="anYTrim" width="820">
 
+> [!NOTE]
+> **This is the `vertical-clip-alpha` branch: anYTrim 1.1.0-alpha, in
+> development.** It adds **Custom clips** (shape, crop and resolution per
+> clip, re-rendered on your PC). The released version is **1.0.6** on
+> `main`, and the download buttons below give you 1.0.6. Building this
+> branch with `build.ps1 -Installer` produces
+> `anYTrim-Setup-1.1.0-alpha.exe`.
+
 ### Download any video. Cut clips out of it. Lose nothing.
 
 **anYTrim is a free Windows app that downloads video and cuts clips without
@@ -18,7 +26,7 @@ source, in seconds, on any laptop.**
   <img src="https://img.shields.io/badge/♥%20%20Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project" height="46">
 </a>
 
-**`anYTrim-Setup-1.0.3.exe`** · 40 MB · free forever · no account, no ads, no watermark
+**`anYTrim-Setup-1.0.6.exe`** · 40 MB · free forever · no account, no ads, no watermark
 <br>
 <sub>Windows 10 or 11. Nothing else to install — setup fetches what it needs.</sub>
 
@@ -29,7 +37,7 @@ source, in seconds, on any laptop.**
 [![Licence](https://img.shields.io/badge/licence-MIT-5b8cff?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-install-in-three-steps)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-106%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-278%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -82,7 +90,7 @@ limit and no "pro" tier.
 
 </div>
 
-**1.** Download `anYTrim-Setup-1.0.3.exe` from that page.
+**1.** Download `anYTrim-Setup-1.0.6.exe` from that page.
 
 **2.** Double-click it. Click **Next** a few times. It installs in seconds and
 asks for no admin password.
@@ -124,7 +132,7 @@ SHA-256 checksum. Run this in PowerShell and compare it with the hash on the
 release page:
 
 ```powershell
-Get-FileHash .\anYTrim-Setup-1.0.3.exe -Algorithm SHA256
+Get-FileHash .\anYTrim-Setup-1.0.6.exe -Algorithm SHA256
 ```
 
 You can also skip the installer entirely and build the app yourself from
@@ -210,9 +218,10 @@ Clip a file you already have (instant), or clip **straight from a link** —
 in which case only those few seconds are downloaded and the rest of the
 video is never touched.
 
-**Never re-encodes** — unless you flip the Clips tab to **Vertical clips**,
-whose 9:16 (or any shape) crop for Shorts, Reels and TikTok has to be
-re-rendered.
+**Never re-encodes** — unless you flip the Clips tab to **Custom clips**,
+where every clip gets its own shape (9:16 for Shorts, Reels and TikTok, or
+any other), crop and resolution, re-rendered on your PC with the work sized
+to what it can handle.
 
 </td>
 <td width="33%" valign="top">
@@ -465,7 +474,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe tests\test_core.py
 ```
 
-If that prints **All 79 checks passed**, you're ready. Run the app with
+If that prints **All 169 checks passed**, you're ready. Run the app with
 `anYTrim.bat`.
 
 ### Where things live
@@ -488,14 +497,14 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          106 checks, no network, no media files
+tests/          278 checks, no network, no media files
 ```
 
 ### The two rules
 
 1. **Clips are never re-encoded.** No encoder may be named in a clip command.
    This is the whole point of the project. The single exception is the
-   **Vertical clips** mode of the Clips tab (`vertical_args` in
+   **Custom clips** mode of the Clips tab (`vertical_args` in
    `core/clips.py`), which is off by default and says so up front.
 2. **`core/` never imports Qt.** That separation is what lets the command
    line and the tests drive the real pipeline with no window open.
@@ -536,15 +545,16 @@ appears in the documentation.
 .venv\Scripts\python.exe tests\test_windows.py
 ```
 
-**79 core checks** covering timestamps, clip layout and overlap, stream
-ranking, selector construction, per-link settings, the history lifecycle
-and colour contrast ratios. No network, no GUI, no media files — they run
-in about a second.
+**169 core checks** covering timestamps, clip layout and overlap, stream
+ranking, selector construction, per-link settings, the history lifecycle,
+colour contrast ratios, the updater, and custom clips: device profiles,
+output sizes, encoder settings and real renders of generated test
+patterns. No network, no GUI, no media files — they run in a few seconds.
 
-**27 window checks** covering the single-instance guard, windows sharing
-one queue and one history, and the handover between two real processes.
-These build actual widgets offscreen, so they need PySide6 and take a few
-seconds.
+**109 window checks** covering the single-instance guard, windows sharing
+one queue and one history, the handover between two real processes, both
+Clips pages and the custom clip editor, and the History table. These build
+actual widgets offscreen, so they need PySide6 and take a few seconds.
 
 ### Code of conduct
 
