@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
@@ -46,6 +46,11 @@ class MainWindow(QMainWindow):
     #: a flurry of double-clicks asks once instead of once per click.
     _asking = False
 
+    #: True once setup for a new version has been started. The windows then
+    #: close without asking about downloads: that question was already put,
+    #: and answered, before the update began.
+    updating = False
+
     def __init__(self, shared: "MainWindow | None" = None) -> None:
         super().__init__()
         if shared is None:
@@ -78,7 +83,8 @@ class MainWindow(QMainWindow):
         self.clips_page = ClipsPage(self.tools, self.st, self.history)
         self.queue_page = QueuePage(self.manager)
         self.history_page = HistoryPage(self.history, self.manager)
-        self.settings_page = SettingsPage(self.st, self.tools)
+        self.settings_page = SettingsPage(self.st, self.tools,
+                                          live_jobs=self._live_jobs)
 
         self.pages = QStackedWidget()
         for p in (self.download_page, self.clips_page, self.queue_page,
@@ -93,6 +99,10 @@ class MainWindow(QMainWindow):
             # second window must not do it again: those entries are already
             # under management, and re-adopting them would double the rows.
             self._restore_interrupted()
+            # Once per launch, and late enough not to slow the first paint.
+            if self.st.check_updates:
+                QTimer.singleShot(
+                    2500, lambda: self.settings_page.check_for_update(quiet=True))
         self._refresh_nav()
 
         self._check_tools()
@@ -190,6 +200,13 @@ class MainWindow(QMainWindow):
             self.nav.append(b)
 
         lay.addStretch(1)
+        # Hidden until a start-up check finds a newer release.
+        self.update_pill = QPushButton()
+        self.update_pill.setObjectName("Primary")
+        self.update_pill.setCursor(Qt.PointingHandCursor)
+        self.update_pill.hide()
+        self.update_pill.clicked.connect(self._update_from_header)
+        lay.addWidget(self.update_pill)
         self.theme_btn = QPushButton("Light" if self.st.theme == "dark" else "Dark")
         self.theme_btn.setObjectName("IconBtn")
         self.theme_btn.setCursor(Qt.PointingHandCursor)
@@ -231,6 +248,8 @@ class MainWindow(QMainWindow):
 
         self.settings_page.theme_changed.connect(self._set_theme)
         self.settings_page.parallel_changed.connect(self._set_parallel)
+        self.settings_page.update_found.connect(self._show_update_pill)
+        self.settings_page.update_launched.connect(self._quit_for_update)
 
         self.manager.counts_changed.connect(self._refresh_nav)
         self.manager.changed.connect(lambda _: self._refresh_history_soon())
@@ -412,6 +431,27 @@ class MainWindow(QMainWindow):
         finally:
             MainWindow._asking = False
 
+    # --------------------------------------------------------------- update
+    def _show_update_pill(self, release) -> None:
+        self.update_pill.setText(f"Update to {release.version}")
+        self.update_pill.setToolTip(f"anYTrim {release.version} is available")
+        self.update_pill.show()
+
+    def _update_from_header(self) -> None:
+        self.update_pill.hide()
+        self.go(PAGE_SETTINGS)          # where progress and any error show
+        self.settings_page.start_update()
+
+    def _quit_for_update(self) -> None:
+        """Get out of setup's way: close every window, normally.
+
+        Closing rather than QApplication.quit() so the last window still
+        pauses running downloads resumably and saves settings and history.
+        """
+        MainWindow.updating = True
+        for window in list(MainWindow.windows):
+            window.close()
+
     # ---------------------------------------------------------------- close
     def _live_jobs(self) -> int:
         """Downloads that closing would stop.
@@ -427,7 +467,7 @@ class MainWindow(QMainWindow):
         # anything to warn about -- and minimising it keeps the downloads
         # going, which is what someone reaching for the X usually wants.
         others = [w for w in MainWindow.windows if w is not self]
-        live = 0 if others else self._live_jobs()
+        live = 0 if others or MainWindow.updating else self._live_jobs()
         if live:
             many = live > 1
             box = QMessageBox(self)

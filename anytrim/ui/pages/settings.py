@@ -7,18 +7,26 @@ rewrites downloads already in the queue.
 
 from __future__ import annotations
 
+import html
+from collections.abc import Callable
+from pathlib import Path
+
 from PySide6.QtCore import QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
+    QLineEdit, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+    QWidget,
 )
 
 from ... import about
+from ...core import updater
+from ...core.formats import human_size
 from ...core.history import HISTORY_PATH
 from ...core.settings import CONFIG_PATH, Settings
 from ...core.tools import Toolchain, app_dir, installer_script
 from ..widgets import Card, SpeedSpin, faint, section_label
+from ..workers import UpdateCheckWorker, UpdateDownloadWorker
 
 
 class SettingsPage(QWidget):
@@ -27,10 +35,22 @@ class SettingsPage(QWidget):
     # Emitted after the repair script runs, so the window can re-detect and
     # clear its "yt-dlp was not found" banner without a restart.
     tools_changed = Signal()
+    # A newer release exists (an updater.Release), so the window can say so
+    # in its header rather than only here, three scrolls down.
+    update_found = Signal(object)
+    # Setup has been started over this copy; the app must now get out of
+    # its way, or the installer finds its own files locked.
+    update_launched = Signal()
 
-    def __init__(self, st: Settings, tools: Toolchain, parent: QWidget | None = None):
+    def __init__(self, st: Settings, tools: Toolchain, parent: QWidget | None = None,
+                 *, live_jobs: Callable[[], int] = lambda: 0):
         super().__init__(parent)
         self.st, self.tools = st, tools
+        self._live_jobs = live_jobs
+        self._release: updater.Release | None = None
+        self._check_worker: UpdateCheckWorker | None = None
+        self._download_worker: UpdateDownloadWorker | None = None
+        self._quiet = False
 
         wrap = QVBoxLayout(self)
         wrap.setContentsMargins(20, 18, 20, 18)
@@ -299,6 +319,24 @@ class SettingsPage(QWidget):
         title = QLabel(f"{about.APP_NAME} {about.VERSION}")
         title.setStyleSheet("font-size: 14px; font-weight: 600;")
         v.addWidget(title)
+        urow = QHBoxLayout()
+        urow.setSpacing(10)
+        self.update_btn = QPushButton("Check for updates")
+        self.update_btn.setObjectName("Ghost")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.clicked.connect(self._update_clicked)
+        urow.addWidget(self.update_btn)
+        self.update_status = faint("")
+        self.update_status.setWordWrap(True)
+        self.update_status.setTextFormat(Qt.RichText)
+        self.update_status.setOpenExternalLinks(True)
+        urow.addWidget(self.update_status, 1)
+        v.addLayout(urow)
+        auto = QCheckBox("Check for updates when anYTrim starts")
+        auto.setChecked(bool(self.st.check_updates))
+        auto.toggled.connect(lambda on: self._set("check_updates", bool(on)))
+        v.addWidget(auto)
+
         blurb = faint(about.DONATE_BLURB)
         blurb.setWordWrap(True)
         v.addWidget(blurb)
@@ -332,6 +370,125 @@ class SettingsPage(QWidget):
         v.addWidget(faint("Built on " + ", ".join(
             f"{name} ({licence})" for name, _, licence in about.CREDITS) + "."))
         self.lay.addWidget(c)
+
+    # ------------------------------------------------------------- updates
+    def check_for_update(self, quiet: bool = False) -> None:
+        """Ask GitHub whether a newer release exists.
+
+        *quiet* is the start-up check. Nobody asked for it and being offline
+        is normal, so a failure there says nothing; only a found update
+        changes what is on screen.
+        """
+        busy = (self._check_worker and self._check_worker.isRunning()) or (
+            self._download_worker and self._download_worker.isRunning())
+        if busy:
+            return
+        self._quiet = quiet
+        if not quiet:
+            self.update_btn.setEnabled(False)
+            self.update_btn.setText("Checking…")
+            self.update_status.setText("")
+        self._check_worker = UpdateCheckWorker()
+        self._check_worker.done.connect(self._update_checked)
+        self._check_worker.failed.connect(self._update_check_failed)
+        self._check_worker.start()
+
+    def _update_checked(self, release) -> None:
+        self.update_btn.setEnabled(True)
+        if release is None:
+            self.update_btn.setText("Check for updates")
+            if not self._quiet:
+                self.update_status.setText(
+                    f"You have the latest version ({about.VERSION}).")
+            return
+        self._release = release
+        self._show_update_button()
+        self.update_status.setText(
+            f"{about.APP_NAME} {html.escape(release.version)} is available. "
+            f'<a href="{html.escape(release.page_url, quote=True)}">What\'s new</a>')
+        self.update_found.emit(release)
+
+    def _update_check_failed(self, message: str) -> None:
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText("Check for updates")
+        if not self._quiet:
+            self.update_status.setText(html.escape(message))
+
+    def _show_update_button(self) -> None:
+        self.update_btn.setEnabled(True)
+        self.update_btn.setText(f"Update to {self._release.version}")
+        self.update_btn.setObjectName("Primary")
+        self.update_btn.style().unpolish(self.update_btn)
+        self.update_btn.style().polish(self.update_btn)
+
+    def _update_clicked(self) -> None:
+        if self._download_worker and self._download_worker.isRunning():
+            self._download_worker.cancel()
+        elif self._release is None:
+            self.check_for_update()
+        else:
+            self.start_update()
+
+    def start_update(self) -> None:
+        """Download, verify, and hand over to the new installer."""
+        release = self._release
+        if release is None or (self._download_worker
+                               and self._download_worker.isRunning()):
+            return
+        if not updater.can_self_update():
+            # Running from source there is no installed copy to replace.
+            self._open(release.page_url)
+            return
+
+        live = self._live_jobs()
+        if live:
+            many = live > 1
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle("Downloads in progress")
+            box.setText(f"{live} download{'s' if many else ''} "
+                        f"{'are' if many else 'is'} still going.")
+            box.setInformativeText(
+                f"Updating restarts anYTrim, which stops {'them' if many else 'it'} "
+                "now. Whatever has already arrived is kept and carries on from "
+                "there once the new version is open.")
+            go = box.addButton("Update now", QMessageBox.AcceptRole)
+            later = box.addButton("Later", QMessageBox.RejectRole)
+            box.setDefaultButton(later)
+            box.exec()
+            if box.clickedButton() is not go:
+                return
+
+        self.update_btn.setText("Cancel")
+        self.update_btn.setObjectName("Ghost")
+        self.update_btn.style().unpolish(self.update_btn)
+        self.update_btn.style().polish(self.update_btn)
+        self.update_status.setText(f"Downloading {html.escape(release.version)}…")
+        self._download_worker = UpdateDownloadWorker(release)
+        self._download_worker.progress.connect(self._update_progress)
+        self._download_worker.done.connect(self._update_downloaded)
+        self._download_worker.failed.connect(self._update_failed)
+        self._download_worker.start()
+
+    def _update_progress(self, done: int, total: int) -> None:
+        if total:
+            self.update_status.setText(
+                f"Downloading {html.escape(self._release.version)}… "
+                f"{done * 100 // total}%  ({human_size(done)} of {human_size(total)})")
+
+    def _update_downloaded(self, path: str) -> None:
+        self.update_btn.setEnabled(False)
+        self.update_status.setText("Checksum verified. Restarting into the new version…")
+        try:
+            updater.install(Path(path))
+        except updater.UpdateError as exc:
+            self._update_failed(str(exc))
+            return
+        self.update_launched.emit()
+
+    def _update_failed(self, message: str) -> None:
+        self._show_update_button()
+        self.update_status.setText(html.escape(message))
 
     # ------------------------------------------------------------- actions
     @staticmethod

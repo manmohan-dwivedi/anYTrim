@@ -149,6 +149,21 @@ winget upgrade yt-dlp.yt-dlp
 
 Or press **Settings → Toolchain → Re-check / repair tools**.
 
+### Keeping anYTrim current
+
+anYTrim checks for a new release a few seconds after it starts. When one
+exists, an **Update to x.y.z** button appears at the top right. Press it —
+or **Settings → About & support → Update** — and anYTrim downloads the new
+installer, checks it against the SHA-256 published with the release, closes,
+installs over itself and opens again. Settings, history and the tools beside
+it are kept, and a download that was running carries on from where it
+stopped.
+
+Untick **Check for updates when anYTrim starts** to stop the start-up check;
+**Check for updates** still works whenever you press it. A machine-wide
+install (one made for all users) shows the installer's normal wizard instead
+of updating silently, because it needs administrator rights.
+
 ---
 ## 4. Downloading one video
 

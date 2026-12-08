@@ -347,7 +347,7 @@ and audio formats. Written for people who have never thought about codecs.
 | **Memory** | 4 GB | The app idles around 170 MB |
 | **Graphics card** | **None** | Genuinely not used |
 | **Disk space** | 400 MB for the app | Plus room for your videos |
-| **Internet** | Needed to download, and once during setup | Clipping works offline |
+| **Internet** | Needed to download, once during setup, and for the update check (which you can switch off) | Clipping works offline |
 | **Paid software** | **None** | No Premiere, no subscription, nothing |
 
 ### How this compares

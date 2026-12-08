@@ -387,6 +387,125 @@ check("a truncated file falls back to defaults",
       Settings.load().container == Settings().container)
 
 
+section("Updater")
+
+# The updater downloads a file and runs it, so the checks that matter are
+# the ones that stop it running the wrong thing: a downgrade, an unsafe
+# file name, or bytes that are not the bytes that were published. The
+# download is served from 127.0.0.1, so nothing here needs the internet.
+
+from anytrim.core import updater as U                             # noqa: E402
+
+check("a higher patch is newer", U.is_newer("1.0.6", "1.0.5"))
+check("versions compare as numbers, not text", U.is_newer("v1.0.10", "1.0.9"))
+check("1.0 and 1.0.0 are the same release", not U.is_newer("1.0", "1.0.0"))
+check("an older release is never offered", not U.is_newer("1.0.4", "1.0.5"))
+check("a tag that does not parse is never newer", not U.is_newer("nightly", "1.0.5"))
+check("the checksum line build.ps1 writes is read",
+      U.parse_checksum("ab" * 32 + " *anYTrim-Setup-1.0.6.exe") == ("AB" * 32))
+
+
+def _gh(assets: list[dict]) -> dict:
+    return {"tag_name": "v1.0.6", "html_url": "https://example.invalid/r",
+            "assets": assets}
+
+
+_exe = {"name": "anYTrim-Setup-1.0.6.exe", "size": 3,
+        "browser_download_url": "https://example.invalid/a.exe"}
+_sum = {"name": "anYTrim-Setup-1.0.6.exe.sha256",
+        "browser_download_url": "https://example.invalid/a.sha256"}
+_rel = U.release_from_json(_gh([{"name": "notes.txt"}, _sum, _exe]))
+check("the installer and its own checksum are picked out",
+      _rel.installer_name == "anYTrim-Setup-1.0.6.exe"
+      and _rel.checksum_url == "https://example.invalid/a.sha256"
+      and _rel.version == "1.0.6")
+
+
+def _rejected(data: dict) -> bool:
+    try:
+        U.release_from_json(data)
+    except U.UpdateError:
+        return True
+    return False
+
+
+check("a release with no installer yet is not offered", _rejected(_gh([_sum])))
+check("an installer name with a path in it is refused",
+      _rejected(_gh([dict(_exe, name=r"..\..\Startup\evil.exe")])))
+
+_target = Path(r"C:\Users\x\AppData\Local\Programs\anYTrim")
+_args = U.install_args(Path("setup.exe"), _target, writable=True)
+check("a per-user copy is upgraded silently in place, then restarted",
+      "/SILENT" in _args and f"/DIR={_target}" in _args and "/update=1" in _args)
+check("a copy this user cannot write gets the wizard, not a second install",
+      U.install_args(Path("setup.exe"), _target, writable=False) == ["setup.exe"])
+check("running from source never installs over the checkout",
+      not U.can_self_update())
+
+
+def _install_refused() -> bool:
+    try:
+        U.install(Path("setup.exe"))
+    except U.UpdateError:
+        return True
+    return False
+
+
+check("and install() says why rather than trying", _install_refused())
+
+import hashlib as _hashlib                                        # noqa: E402
+import http.server as _hs                                         # noqa: E402
+import threading as _threading                                    # noqa: E402
+
+_payload = b"MZ pretend installer " * 4096
+_served = {"/a.exe": _payload,
+           "/good.sha256": (_hashlib.sha256(_payload).hexdigest() + " *a.exe").encode(),
+           "/bad.sha256": ("0" * 64 + " *a.exe").encode()}
+
+
+class _Files(_hs.BaseHTTPRequestHandler):
+    def do_GET(self):                                             # noqa: N802
+        body = _served.get(self.path)
+        self.send_response(200 if body is not None else 404)
+        self.send_header("Content-Length", str(len(body or b"")))
+        self.end_headers()
+        self.wfile.write(body or b"")
+
+    def log_message(self, *_):
+        pass
+
+
+_server = _hs.ThreadingHTTPServer(("127.0.0.1", 0), _Files)
+_threading.Thread(target=_server.serve_forever, daemon=True).start()
+_base = f"http://127.0.0.1:{_server.server_address[1]}"
+_saved_dir = U.update_dir
+_dl = Path(tempfile.mkdtemp(prefix="anytrim_update_"))
+U.update_dir = lambda: _dl
+try:
+    def _release(checksum: str | None) -> "U.Release":
+        return U.Release("1.0.6", "", f"{_base}/a.exe", "a.exe", len(_payload),
+                         f"{_base}{checksum}" if checksum else None)
+
+    _seen: list[int] = []
+    _got = U.download(_release("/good.sha256"), progress=lambda d, t: _seen.append(d))
+    check("a download matching its checksum is kept",
+          _got.read_bytes() == _payload and _seen[-1] == len(_payload))
+
+    def _fails(release) -> bool:
+        try:
+            U.download(release)
+        except U.UpdateError:
+            return True
+        return False
+
+    check("a download that does not match is refused", _fails(_release("/bad.sha256")))
+    check("and nothing runnable is left behind", list(_dl.iterdir()) == [])
+    check("a release with no checksum is never downloaded", _fails(_release(None)))
+finally:
+    U.update_dir = _saved_dir
+    _server.shutdown()
+
+
 section("Misc")
 
 check("human_size", human_size(1536) == "1.5 KB" and human_size(0) == "—")

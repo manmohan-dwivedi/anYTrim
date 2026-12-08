@@ -104,6 +104,11 @@ Filename: "powershell.exe"; \
     Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; \
     Flags: nowait postinstall skipifsilent
+; The in-app updater runs setup silently with /update=1. Someone who asked
+; for a new version did not ask to be left without the app, so start it
+; again. Keyed on the switch rather than on silent mode, so a scripted
+; silent install by an administrator does not suddenly launch anything.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [UninstallDelete]
 ; Inno removes only what it installed. The tool binaries arrive afterwards,
@@ -116,6 +121,12 @@ Type: dirifempty; Name: "{app}\docs"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+{ True when the in-app updater started setup. See the [Run] section. }
+function IsUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
+
 { ---------------------------------------------------------------------------
   PATH handling. Windows keeps the per-user PATH in HKCU\Environment; the
   machine-wide one lives under HKLM. Which we touch depends on how setup was

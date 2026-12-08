@@ -61,6 +61,9 @@ class Settings:
 
     # --- UI ---------------------------------------------------------------
     theme: str = "dark"             # dark | light
+    # One request to api.github.com at start-up. Off means anYTrim makes
+    # no network request of its own until "Check for updates" is pressed.
+    check_updates: bool = True
 
     @classmethod
     def load(cls) -> "Settings":

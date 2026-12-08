@@ -32,6 +32,11 @@ from pathlib import Path
 
 _SANDBOX = Path(tempfile.mkdtemp(prefix="anytrim_tests_"))
 os.environ["APPDATA"] = str(_SANDBOX)
+# A new window checks GitHub for updates a moment after it opens. These
+# checks run offline, so that one is switched off in the sandbox settings.
+(_SANDBOX / "anYTrim").mkdir()
+(_SANDBOX / "anYTrim" / "settings.json").write_text(
+    '{"check_updates": false}', encoding="utf-8")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -170,6 +175,19 @@ check("its Settings page agrees",
 w2._set_theme("dark")
 
 
+section("A found update shows in the header")
+from anytrim.core.updater import Release                           # noqa: E402
+
+check("no update button until there is an update", w1.update_pill.isHidden(), True)
+w1.settings_page._update_checked(Release(
+    "9.9.9", "https://example.invalid/r", "https://example.invalid/a.exe",
+    "a.exe", 1, None))
+check("one appears once an update is found", w1.update_pill.isHidden(), False)
+check("and names the version", w1.update_pill.text(), "Update to 9.9.9")
+check("the Settings page offers the same update",
+      w1.settings_page.update_btn.text(), "Update to 9.9.9")
+
+
 section("Closing one window leaves the shared queue alone")
 w2.close()
 check("one window left", len(mw.MainWindow.windows), 1)
@@ -256,6 +274,24 @@ FakeBox.pick = "close"
 w1.close()
 check("no windows left", len(mw.MainWindow.windows), 0)
 check("the download was paused so it can resume", job.state, "paused")
+
+
+section("Starting an update closes every window, without asking")
+# The download question is put before the update begins. Asking it again
+# as setup starts would leave a window open holding the very files the
+# installer is about to replace.
+w3 = mw.MainWindow()
+w3.open_window()
+job3 = w3.manager.adopt(Entry(url="https://example.invalid/watch?v=up",
+                              title="Mid-update"))
+job3.entry.state = "running"
+FakeBox.instances.clear()
+w3.settings_page.update_launched.emit()
+check("nothing is asked", len(FakeBox.instances), 0)
+check("both windows close", len(mw.MainWindow.windows), 0)
+check("the download is paused, to resume in the new version",
+      job3.state, "paused")
+mw.MainWindow.updating = False
 
 
 section("Two real processes")

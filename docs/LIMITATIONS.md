@@ -143,9 +143,17 @@ Honest gaps, roughly in order of how often they would matter.
 
 ## Security and privacy notes
 
-- anYTrim makes no network requests of its own. Everything goes through
-  yt-dlp and ffmpeg.
-- No telemetry, no analytics, no update check.
+- anYTrim's one network request of its own is the update check: a single
+  HTTPS request to api.github.com at start-up, carrying a User-Agent of
+  `anYTrim/<version>` and nothing else — no identifier, no settings,
+  nothing about your downloads. Untick **Settings → About & support →
+  Check for updates when anYTrim starts** and anYTrim makes no request of
+  its own until you press **Check for updates**. Everything else goes
+  through yt-dlp and ffmpeg.
+- An update is downloaded only when you choose to install it, and its
+  installer is run only if its SHA-256 matches the checksum published with
+  the release. A mismatch is deleted, not run.
+- No telemetry, no analytics.
 - **Cookies**: the browser-cookie option hands yt-dlp access to your
   browser's cookie store for the chosen site. That is how age-gated and
   members-only video works, and it is real access — only enable it when you
