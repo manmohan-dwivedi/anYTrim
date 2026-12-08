@@ -65,7 +65,7 @@ button. Click it.
 > with the one on the release page:
 >
 > ```powershell
-> Get-FileHash .\anYTrim-Setup-1.0.2.exe -Algorithm SHA256
+> Get-FileHash .\anYTrim-Setup-1.0.6.exe -Algorithm SHA256
 > ```
 >
 > Never disable SmartScreen, and never add an antivirus exclusion, to

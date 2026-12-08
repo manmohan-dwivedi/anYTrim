@@ -18,7 +18,7 @@ source, in seconds, on any laptop.**
   <img src="https://img.shields.io/badge/♥%20%20Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project" height="46">
 </a>
 
-**`anYTrim-Setup-1.0.3.exe`** · 40 MB · free forever · no account, no ads, no watermark
+**`anYTrim-Setup-1.0.6.exe`** · 40 MB · free forever · no account, no ads, no watermark
 <br>
 <sub>Windows 10 or 11. Nothing else to install — setup fetches what it needs.</sub>
 
@@ -29,7 +29,7 @@ source, in seconds, on any laptop.**
 [![Licence](https://img.shields.io/badge/licence-MIT-5b8cff?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-install-in-three-steps)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-106%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-146%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -82,7 +82,7 @@ limit and no "pro" tier.
 
 </div>
 
-**1.** Download `anYTrim-Setup-1.0.3.exe` from that page.
+**1.** Download `anYTrim-Setup-1.0.6.exe` from that page.
 
 **2.** Double-click it. Click **Next** a few times. It installs in seconds and
 asks for no admin password.
@@ -124,7 +124,7 @@ SHA-256 checksum. Run this in PowerShell and compare it with the hash on the
 release page:
 
 ```powershell
-Get-FileHash .\anYTrim-Setup-1.0.3.exe -Algorithm SHA256
+Get-FileHash .\anYTrim-Setup-1.0.6.exe -Algorithm SHA256
 ```
 
 You can also skip the installer entirely and build the app yourself from
@@ -463,7 +463,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe tests\test_core.py
 ```
 
-If that prints **All 79 checks passed**, you're ready. Run the app with
+If that prints **All 111 checks passed**, you're ready. Run the app with
 `anYTrim.bat`.
 
 ### Where things live
@@ -486,7 +486,7 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          106 checks, no network, no media files
+tests/          146 checks, no network, no media files
 ```
 
 ### The two rules
@@ -532,15 +532,16 @@ appears in the documentation.
 .venv\Scripts\python.exe tests\test_windows.py
 ```
 
-**79 core checks** covering timestamps, clip layout and overlap, stream
-ranking, selector construction, per-link settings, the history lifecycle
-and colour contrast ratios. No network, no GUI, no media files — they run
-in about a second.
+**111 core checks** covering timestamps, clip naming and layout,
+selector construction, per-link settings, the history lifecycle, colour
+contrast ratios, finding a JavaScript engine, the settings file and the
+updater. No network, no GUI, no media files — they run in about a second.
 
-**27 window checks** covering the single-instance guard, windows sharing
-one queue and one history, and the handover between two real processes.
-These build actual widgets offscreen, so they need PySide6 and take a few
-seconds.
+**35 window checks** covering the single-instance guard, windows sharing
+one queue and one history, theme changes and found updates reaching every
+window, closing with a download running, and the handover between two real
+processes. These build actual widgets offscreen, so they need PySide6 and
+take a few seconds.
 
 ### Code of conduct
 
