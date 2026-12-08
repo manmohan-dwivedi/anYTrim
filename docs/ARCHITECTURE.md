@@ -108,7 +108,7 @@ History persists to `%APPDATA%\anYTrim\history.json`, written atomically
 | `probe.py` | `yt-dlp -J` → `MediaInfo`. Also flat playlist listing. |
 | `formats.py` | Normalises yt-dlp's inconsistent format dicts into typed rows; ranking; builds `-f` and `-S`. |
 | `downloader.py` | Runs yt-dlp and ffmpeg, parses progress, kills process trees. |
-| `clips.py` | Clip ranges, timestamp parsing, keyframe discovery, folder naming, the lossless cut command. |
+| `clips.py` | Clip ranges, timestamp parsing, keyframe discovery, folder naming, the lossless cut command, and the crop maths and encode command for vertical clips. |
 | `history.py` | The `Entry` record and the persistent store. |
 | `jobs.py` | `Entry` → execution. The GUI/CLI seam. |
 
@@ -119,12 +119,13 @@ History persists to `%APPDATA%\anYTrim\history.json`, written atomically
 | `main_window.py` | Shell, navigation, app-level wiring. Deliberately thin. |
 | `theme.py` | Two palettes and one stylesheet. Contrast ratios are tested. |
 | `timeline.py` | The multi-lane clip timeline. Custom painting and hit testing. |
+| `cropview.py` | A painted video frame with a draggable, resizable crop window. |
 | `preview.py` | ffmpeg-backed video frames and PCM audio into `QAudioSink`. |
 | `jobs.py` | Queue scheduling, concurrency, pause/resume, live speed changes. |
 | `workers.py` | Background `QThread`s for metadata fetching. |
 | `resources.py` | Finds the bundled icon and mark, frozen or not. |
 | `instance.py` | One running copy, and the socket a second launch arrives on. |
-| `pages/` | One module per screen. |
+| `pages/` | One module per screen. `vertical.py` subclasses the Clips page and adds only the crop; the Clips tab's Mode switch flips between the two and hands the loaded video across (`ClipsPage.adopt`). |
 
 ---
 

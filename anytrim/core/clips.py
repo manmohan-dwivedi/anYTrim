@@ -11,6 +11,9 @@ keyframe at or before the time you asked for. The OUT point is frame
 accurate, because trailing packets are simply dropped. You cannot have both
 bit-identical output and a frame-accurate IN point on long-GOP video --
 anything that claims otherwise is re-encoding.
+
+The one exception is opt-in: cropped (Vertical) clips, because a crop has
+to be re-encoded. See "Cropped clips" at the bottom.
 """
 
 from __future__ import annotations
@@ -291,6 +294,24 @@ def probe_duration(tools: Toolchain, path: str) -> float | None:
         return None
 
 
+def probe_size(tools: Toolchain, path: str) -> tuple[int, int] | None:
+    """(width, height) of the first video stream, or None."""
+    probe = _ffprobe_path(tools)
+    if not probe:
+        return None
+    try:
+        out = subprocess.run(
+            [probe, "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=60,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        w, h = (int(x) for x in (out.stdout or "").strip().split(",")[:2])
+        return (w, h) if w > 0 and h > 0 else None
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        return None
+
+
 def _ffprobe_path(tools: Toolchain) -> str | None:
     if not tools.ffmpeg:
         return None
@@ -327,6 +348,102 @@ def local_cut_args(tools: Toolchain, source: str, out_path: str,
         "-map", "0:v:0", "-map", "0:a?", "-map", "0:s?",
         "-c", "copy",                      # <- the whole point
         "-avoid_negative_ts", "make_zero",
+        "-map_chapters", "-1",
+        out_path,
+    ]
+
+
+# --------------------------------------------------------------------------
+# Cropped clips (Vertical, 9:16 by default) -- the opt-in exception
+# --------------------------------------------------------------------------
+#
+# A crop changes which pixels exist, so it cannot be a stream copy. Cropped
+# clips are therefore re-encoded, and only they are: the lossless path above
+# is untouched. They are tuned to be kind to slow machines: x264 'veryfast',
+# the long side capped at 1920, and ffmpeg run at below-normal priority so
+# the app and the rest of the PC stay responsive while it works.
+#
+# A crop is stored as a rectangle in FRACTIONS of the frame, (x, y, w, h)
+# with every value 0..1, so it means the same thing on the low-res preview
+# and on the full-size source.
+
+MAX_SIDE = 1920
+MIN_SIDE = 0.05           # smallest crop, as a fraction of the frame
+
+# Presets offered in the editor. None is free: any shape.
+ASPECTS: list[tuple[str, float | None]] = [
+    ("9:16", 9 / 16), ("1:1", 1.0), ("4:5", 4 / 5), ("16:9", 16 / 9),
+    ("Free", None),
+]
+
+Rect = tuple[float, float, float, float]
+
+
+def _even(n: float) -> int:
+    return max(2, int(n) // 2 * 2)
+
+
+def fit_rect(src_aspect: float, aspect: float, zoom: float = 1.0,
+             cx: float = 0.5, cy: float = 0.5) -> Rect:
+    """The largest *aspect* window (width/height, in pixels) that fits a
+    frame of *src_aspect*, shrunk by *zoom* and centred on (cx, cy)."""
+    ratio = aspect / src_aspect          # width/height in fraction units
+    w, h = (ratio, 1.0) if ratio <= 1 else (1.0, 1 / ratio)
+    zoom = max(1.0, zoom)
+    w, h = max(MIN_SIDE, w / zoom), max(MIN_SIDE, h / zoom)
+    return clamp_rect((cx - w / 2, cy - h / 2, w, h))
+
+
+def clamp_rect(r: Rect) -> Rect:
+    """Keep a rectangle inside the frame, sliding it rather than squashing."""
+    x, y, w, h = r
+    w = min(1.0, max(MIN_SIDE, w))
+    h = min(1.0, max(MIN_SIDE, h))
+    return (min(max(0.0, x), 1.0 - w), min(max(0.0, y), 1.0 - h), w, h)
+
+
+def crop_pixels(width: int, height: int, r: Rect) -> tuple[int, int, int, int]:
+    """*r* as (x, y, w, h) in source pixels, all even, inside the frame."""
+    x, y, w, h = clamp_rect(r)
+    pw = min(_even(w * width), _even(width))
+    ph = min(_even(h * height), _even(height))
+    px = min(int(x * width) // 2 * 2, width - pw)
+    py = min(int(y * height) // 2 * 2, height - ph)
+    return max(0, px), max(0, py), pw, ph
+
+
+def output_size(w: int, h: int) -> tuple[int, int]:
+    """Size of the rendered clip: the crop itself, long side capped."""
+    scale = min(1.0, MAX_SIDE / max(w, h))
+    return _even(w * scale), _even(h * scale)
+
+
+def vertical_args(tools: Toolchain, source: str, out_path: str,
+                  begin: float, length: float,
+                  box: tuple[int, int, int, int]) -> list[str]:
+    """Re-encode [begin, begin+length) cropped to *box*, as an H.264 .mp4.
+
+    Re-encoding makes the IN point frame accurate as a side effect, so the
+    keyframe snap does not apply here. -ss before -i is still a fast seek:
+    ffmpeg decodes from the keyframe before and drops frames up to *begin*.
+    """
+    x, y, w, h = box
+    vf = f"crop={w}:{h}:{x}:{y}"
+    ow, oh = output_size(w, h)
+    if (ow, oh) != (w, h):
+        vf += f",scale={ow}:{oh}:flags=bicubic"
+    return [
+        tools.ffmpeg or "ffmpeg",
+        "-hide_banner", "-nostdin", "-y",
+        "-nostats", "-progress", "pipe:1",
+        "-ss", f"{max(0.0, begin):.3f}",
+        "-i", source,
+        "-t", f"{max(0.05, length):.3f}",
+        "-map", "0:v:0", "-map", "0:a:0?",
+        "-vf", vf + ",format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart",
         "-map_chapters", "-1",
         out_path,
     ]

@@ -52,6 +52,7 @@ class DownloadPage(QWidget):
     queue_requested = Signal(object)      # list[Entry]
     go_to_queue = Signal()
     clip_requested = Signal(object)       # MediaInfo -> Clips page
+    vertical_requested = Signal(object)   # MediaInfo -> Vertical page
 
     def __init__(self, tools: Toolchain, st: Settings, parent: QWidget | None = None):
         super().__init__(parent)
@@ -267,6 +268,16 @@ class DownloadPage(QWidget):
         )
         self.clip_btn.clicked.connect(self._clip_single)
         sl.addWidget(self.clip_btn, 0, Qt.AlignVCenter)
+
+        self.vertical_btn = QPushButton("Vertical clip…")
+        self.vertical_btn.setObjectName("Ghost")
+        self.vertical_btn.setCursor(Qt.PointingHandCursor)
+        self.vertical_btn.setToolTip(
+            "Clip parts of this video and crop them to 9:16 for Shorts, "
+            "Reels and TikTok.")
+        self.vertical_btn.clicked.connect(
+            lambda: self.info and self.vertical_requested.emit(self.info))
+        sl.addWidget(self.vertical_btn, 0, Qt.AlignVCenter)
 
         self.start_btn = QPushButton("Start download")
         self.start_btn.setObjectName("Primary")

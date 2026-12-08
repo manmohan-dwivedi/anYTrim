@@ -19,6 +19,9 @@
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
+#ifndef AppNumVersion
+  #define AppNumVersion AppVersion
+#endif
 #ifndef AppPublisher
   #define AppPublisher "anYTrim"
 #endif
@@ -43,7 +46,7 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues
 AppUpdatesURL={#AppUrl}/releases
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppNumVersion}
 VersionInfoDescription={#AppName} — download and losslessly clip video
 
 DefaultDirName={autopf}\{#AppName}

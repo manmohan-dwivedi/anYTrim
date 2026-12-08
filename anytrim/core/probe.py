@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass, field
 
 from .formats import Fmt, human_duration, parse_formats
+from .settings import cookie_failure, without_cookies
 from .tools import CREATE_NO_WINDOW, Toolchain
 
 
@@ -56,6 +57,13 @@ def _explain(stderr: str, detail: str) -> str:
             "press 'Install missing tools': that installs Deno, which anYTrim "
             "hands to yt-dlp directly."
         )
+    if cookie_failure(stderr):
+        return (
+            "anYTrim could not read the browser cookies it was told to use. "
+            "Open Settings → Cookies from browser and pick the empty entry, "
+            "or the browser you are signed in with — and close that browser "
+            f"first, it locks its cookies while open. ({detail})"
+        )
     return detail
 
 
@@ -77,6 +85,9 @@ def _run_json(tools: Toolchain, args: list[str], timeout: int) -> dict:
         stderr = (proc.stderr or "").strip()
         msg = stderr.splitlines()
         detail = msg[-1] if msg else f"yt-dlp exited {proc.returncode}"
+        if cookie_failure(stderr) and "--cookies-from-browser" in args:
+            # Most videos need no sign-in: try again without the cookies.
+            return _run_json(tools, without_cookies(args), timeout)
         raise ProbeError(_explain(stderr, detail))
 
     text = (proc.stdout or "").strip()
@@ -165,6 +176,8 @@ def probe_playlist(tools: Toolchain, url: str, cookies_browser: str = "",
     if proc.returncode != 0:
         stderr = (proc.stderr or "").strip()
         lines = stderr.splitlines()
+        if cookie_failure(stderr) and cookies_browser:
+            return probe_playlist(tools, url, "", limit, timeout)
         raise ProbeError(_explain(stderr, lines[-1] if lines else "yt-dlp failed."))
 
     try:

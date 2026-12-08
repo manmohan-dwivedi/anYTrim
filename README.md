@@ -210,7 +210,9 @@ Clip a file you already have (instant), or clip **straight from a link** —
 in which case only those few seconds are downloaded and the rest of the
 video is never touched.
 
-**Never re-encodes. Ever.**
+**Never re-encodes** — unless you flip the Clips tab to **Vertical clips**,
+whose 9:16 (or any shape) crop for Shorts, Reels and TikTok has to be
+re-rendered.
 
 </td>
 <td width="33%" valign="top">
@@ -492,7 +494,9 @@ tests/          106 checks, no network, no media files
 ### The two rules
 
 1. **Clips are never re-encoded.** No encoder may be named in a clip command.
-   This is the whole point of the project.
+   This is the whole point of the project. The single exception is the
+   **Vertical clips** mode of the Clips tab (`vertical_args` in
+   `core/clips.py`), which is off by default and says so up front.
 2. **`core/` never imports Qt.** That separation is what lets the command
    line and the tests drive the real pipeline with no window open.
 

@@ -45,6 +45,14 @@ class Entry:
     clip_index: int = 0            # 1-based, for naming and ordering
     clip_actual_start: float = -1.0  # after keyframe snap; -1 = unknown
     clip_of: str = ""              # title of the source video
+    # Cropped (Vertical) clip, re-encoded. The crop is a rectangle in
+    # fractions of the frame; see core/clips.py.
+    vertical: bool = False
+    crop_x: float = 0.0
+    crop_y: float = 0.0
+    crop_w: float = 1.0
+    crop_h: float = 1.0
+    crop_aspect: float = 0.0       # width/height to keep, 0 = free shape
 
     # What was asked for (enough to repeat the download exactly).
     mode: str = "both"

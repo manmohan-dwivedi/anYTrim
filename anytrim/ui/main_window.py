@@ -6,10 +6,11 @@ import os
 import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
+    QApplication, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMainWindow,
+    QMessageBox, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -22,8 +23,11 @@ from .pages.download import DownloadPage
 from .pages.history import HistoryPage
 from .pages.queue import QueuePage
 from .pages.settings import SettingsPage
+from .pages.vertical import VerticalPage
+from .preview import warm_audio
 from .resources import asset
 from .theme import palette_for, stylesheet
+from .widgets import install_wheel_guard
 
 (PAGE_DOWNLOAD, PAGE_CLIPS, PAGE_QUEUE,
  PAGE_HISTORY, PAGE_SETTINGS) = range(5)
@@ -53,6 +57,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, shared: "MainWindow | None" = None) -> None:
         super().__init__()
+        install_wheel_guard(QApplication.instance())
         if shared is None:
             self.st = Settings.load()
             self.tools = detect()
@@ -81,13 +86,19 @@ class MainWindow(QMainWindow):
 
         self.download_page = DownloadPage(self.tools, self.st)
         self.clips_page = ClipsPage(self.tools, self.st, self.history)
+        self.vertical_page = VerticalPage(self.tools, self.st, self.history)
         self.queue_page = QueuePage(self.manager)
         self.history_page = HistoryPage(self.history, self.manager)
         self.settings_page = SettingsPage(self.st, self.tools,
                                           live_jobs=self._live_jobs)
 
+        # The Clips tab holds two pages behind its Lossless/Vertical switch.
+        self.clips_stack = QStackedWidget()
+        self.clips_stack.addWidget(self.clips_page)
+        self.clips_stack.addWidget(self.vertical_page)
+
         self.pages = QStackedWidget()
-        for p in (self.download_page, self.clips_page, self.queue_page,
+        for p in (self.download_page, self.clips_stack, self.queue_page,
                   self.history_page, self.settings_page):
             self.pages.addWidget(p)
         outer.addWidget(self.pages, 1)
@@ -99,6 +110,7 @@ class MainWindow(QMainWindow):
             # second window must not do it again: those entries are already
             # under management, and re-adopting them would double the rows.
             self._restore_interrupted()
+            warm_audio()                 # so the first Play starts at once
             # Once per launch, and late enough not to slow the first paint.
             if self.st.check_updates:
                 QTimer.singleShot(
@@ -158,6 +170,7 @@ class MainWindow(QMainWindow):
         self.tools = detect()
         self.download_page.tools = self.tools
         self.clips_page.tools = self.tools
+        self.vertical_page.tools = self.tools
         self.settings_page.tools = self.tools
         self.manager.tools = self.tools
         self._check_tools()
@@ -216,13 +229,30 @@ class MainWindow(QMainWindow):
         return head
 
     def go(self, index: int) -> None:
-        self.pages.setCurrentIndex(index)
+        if index != self.pages.currentIndex():
+            self.pages.setCurrentIndex(index)
+            self._fade_in(self.pages.currentWidget())
         for i, b in enumerate(self.nav):
             b.setChecked(i == index)
         if index == PAGE_HISTORY:
             self.history_page.reload()
         elif index == PAGE_CLIPS:
-            self.clips_page.refresh_recent()
+            self.clips_stack.currentWidget().refresh_recent()
+
+    @staticmethod
+    def _fade_in(page: QWidget) -> None:
+        """A short fade as a page appears; the effect is removed after, so
+        it costs nothing once the page is on screen."""
+        effect = QGraphicsOpacityEffect(page)
+        effect.setOpacity(0.3)
+        page.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", page)
+        anim.setDuration(150)
+        anim.setStartValue(0.3)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutCubic)
+        anim.finished.connect(lambda: page.setGraphicsEffect(None))
+        anim.start(QPropertyAnimation.DeleteWhenStopped)
 
     # ----------------------------------------------------------------- wiring
     def _wire(self) -> None:
@@ -230,14 +260,28 @@ class MainWindow(QMainWindow):
         self.download_page.queue_requested.connect(self._enqueue_many)
         self.download_page.go_to_queue.connect(lambda: self.go(PAGE_QUEUE))
         self.download_page.clip_requested.connect(self._clip_remote)
+        self.download_page.vertical_requested.connect(self._vertical_remote)
 
-        self.clips_page.queue_requested.connect(self._enqueue_many)
-        self.clips_page.go_to_queue.connect(lambda: self.go(PAGE_QUEUE))
+        for page in (self.clips_page, self.vertical_page):
+            page.queue_requested.connect(self._enqueue_many)
+            page.go_to_queue.connect(lambda: self.go(PAGE_QUEUE))
+            self.history_page.changed.connect(page.refresh_recent)
+            page.mode_requested.connect(self._set_clip_mode)
+        self.vertical_page.power_changed.connect(self.manager.pump)
+
+        # One link, wherever it was pasted: Download and both clip modes
+        # show the same one, so changing your mind about what to do with a
+        # video never means pasting it again.
+        self._link_fields = [self.download_page.url_input,
+                             self.clips_page.link_edit,
+                             self.vertical_page.link_edit]
+        for field in self._link_fields:
+            field.textChanged.connect(
+                lambda text, src=field: self._sync_link(src, text))
 
         self.history_page.clip_asked.connect(self._clip_local)
         # Deleting history changes the nav counts and the Clips source list.
         self.history_page.changed.connect(self._refresh_nav)
-        self.history_page.changed.connect(self.clips_page.refresh_recent)
 
         self.queue_page.reveal_asked.connect(self._reveal)
 
@@ -278,15 +322,48 @@ class MainWindow(QMainWindow):
         self._enqueue_many(fresh)
         self.go(PAGE_QUEUE)
 
+    def _sync_link(self, src, text: str) -> None:
+        if not text.strip():        # loading a file clears its box only
+            return
+        for field in self._link_fields:
+            if field is not src and field.text() != text:
+                field.blockSignals(True)
+                field.setText(text)
+                field.blockSignals(False)
+
+    def _set_clip_mode(self, mode: str) -> None:
+        """Flip the Clips tab between lossless and vertical, keeping the
+        loaded video and its clips."""
+        new, old = ((self.vertical_page, self.clips_page) if mode == "vertical"
+                    else (self.clips_page, self.vertical_page))
+        if self.clips_stack.currentWidget() is not new:
+            new.adopt(old)
+            self._show_clip_page(new)
+
+    def _show_clip_page(self, page) -> None:
+        other = (self.vertical_page if page is self.clips_page
+                 else self.clips_page)
+        other._stop_player()
+        if self.clips_stack.currentWidget() is not page:
+            self.clips_stack.setCurrentWidget(page)
+            self._fade_in(page)
+        page.refresh_recent()
+        self.go(PAGE_CLIPS)
+
     def _clip_remote(self, info) -> None:
         """Download page -> Clips, fetching only the ranges chosen there."""
-        self.clips_page.refresh_recent()
+        self._show_clip_page(self.clips_page)
         self.clips_page.load_remote(info)
         self.go(PAGE_CLIPS)
 
+    def _vertical_remote(self, info) -> None:
+        """Download page -> Clips in vertical mode, same plus a crop."""
+        self._show_clip_page(self.vertical_page)
+        self.vertical_page.load_remote(info)
+
     def _clip_local(self, path: str, title: str) -> None:
         """History -> Clips, cutting a file already on disk."""
-        self.clips_page.refresh_recent()
+        self._show_clip_page(self.clips_page)
         self.clips_page.load_local(path, title)
         self.go(PAGE_CLIPS)
 
@@ -339,7 +416,10 @@ class MainWindow(QMainWindow):
             self.history_page.set_palette(pal)
         # The clip timeline paints itself, so it needs the palette too.
         if hasattr(self, "clips_page"):
-            self.clips_page.timeline.set_palette_colors(pal)
+            for page in (self.clips_page, self.vertical_page):
+                page.timeline.set_palette_colors(pal)
+                for view in (page.screen, page.in_thumb, page.out_thumb):
+                    view.set_palette_colors(pal)
         if hasattr(self, "brand"):
             self.brand.setText(
                 f'an<span style="color:{pal.brand}">YT</span>rim')

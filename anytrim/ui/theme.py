@@ -1,8 +1,10 @@
 """Visual design: two palettes and one stylesheet.
 
-Design intent -- quiet, flat, legible:
-  * one accent colour, used only for the primary action and selection
-  * 1px borders instead of shadows; no gradients anywhere
+Design intent -- quiet, flat, legible, with one loud spot:
+  * the brand red (and the website's orange) is the accent, used for the
+    primary action, selection and the hero feature
+  * red-to-orange gradients only on the primary button, progress and the
+    hero card; everything else is flat with 1px borders, no shadows
   * an 8px spacing grid, 8px corner radius
   * generous row height in tables so dense format lists stay scannable
 """
@@ -25,6 +27,7 @@ class Palette:
     disabled: str
     accent: str
     accent_hover: str
+    accent2: str        # the orange end of the brand gradient
     brand: str          # the red in "anYTrim" -- logo only, never UI chrome
     accent_text: str
     success: str
@@ -48,14 +51,15 @@ DARK = Palette(
     muted="#a7adbe",
     faint="#8d94a6",
     disabled="#565c6b",
-    accent="#5b8cff",
-    accent_hover="#6f9bff",
+    accent="#ff4559",
+    accent_hover="#ff6374",
+    accent2="#ff9a4d",
     brand="#ff3d5a",
     accent_text="#ffffff",
     success="#3ecf8e",
     warning="#e3b341",
     danger="#f2555a",
-    selection="#23304f",
+    selection="#3a1d25",
 )
 
 LIGHT = Palette(
@@ -68,14 +72,15 @@ LIGHT = Palette(
     muted="#4b5465",
     faint="#636c7d",
     disabled="#a6adba",
-    accent="#3b6fe0",
-    accent_hover="#2f5fcc",
+    accent="#d61239",
+    accent_hover="#b50d2f",
+    accent2="#e4561b",
     brand="#d81238",
     accent_text="#ffffff",
     success="#12a673",
     warning="#b7791f",
     danger="#d92d20",
-    selection="#e4ecfd",
+    selection="#ffe4e9",
 )
 
 
@@ -269,13 +274,18 @@ QPushButton:hover  {{ background: {p.surface_alt}; border-color: {p.accent}; }}
 QPushButton:disabled {{ color: {p.disabled}; border-color: {p.border}; background: {p.surface_alt}; }}
 
 QPushButton#Primary {{
-    background: {p.accent};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent}, stop:1 {p.accent2});
     border: 1px solid {p.accent};
     color: {p.accent_text};
     font-weight: 600;
     padding: 10px 22px;
 }}
-QPushButton#Primary:hover  {{ background: {p.accent_hover}; border-color: {p.accent_hover}; }}
+QPushButton#Primary:hover  {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent_hover}, stop:1 {p.accent2});
+    border-color: {p.accent_hover};
+}}
 QPushButton#Primary:disabled {{
     background: {p.surface_alt};
     border-color: {p.border};
@@ -314,6 +324,57 @@ QFrame#SegWrap {{
     background: {p.surface_alt};
     border: 1px solid {p.border};
     border-radius: 9px;
+}}
+
+/* ---------- hero: the Vertical clips card -------------------------- */
+
+/* Alpha washes, so one rule tints both themes. */
+QFrame#Hero {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(255, 69, 89, 38), stop:1 rgba(255, 154, 77, 12));
+    border: 1px solid rgba(255, 69, 89, 120);
+    border-radius: 12px;
+}}
+QFrame#Hero QLabel {{ background: transparent; }}
+QLabel#HeroTitle {{
+    font-size: 17px;
+    font-weight: 700;
+}}
+QFrame#Hero QLabel#Badge {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent}, stop:1 {p.accent2});
+    color: #ffffff;
+    border-radius: 9px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}}
+QFrame#Hero QLabel#HeroWarn {{
+    color: {p.accent};
+    background: rgba(255, 69, 89, 26);
+    border: 1px solid rgba(255, 69, 89, 90);
+    border-left: 3px solid {p.accent};
+    border-radius: 7px;
+    padding: 8px 11px;
+    font-weight: 600;
+}}
+
+/* The Vertical side of the Clips mode switch: the hero, so it glows. */
+QPushButton#SegOn {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 8px 18px;
+    color: {p.muted};
+    font-weight: 600;
+}}
+QPushButton#SegOn:hover {{ color: {p.text}; }}
+QPushButton#SegOn:checked {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent}, stop:1 {p.accent2});
+    color: #ffffff;
+    border-color: {p.accent};
 }}
 
 /* ---------- tables --------------------------------------------------- */
@@ -396,13 +457,38 @@ QProgressBar {{
     color: transparent;
 }}
 QProgressBar::chunk {{
-    background: {p.accent};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent}, stop:1 {p.accent2});
     border-radius: 4px;
 }}
 QProgressBar#Done::chunk    {{ background: {p.success}; }}
 QProgressBar#Error::chunk   {{ background: {p.danger}; }}
 QProgressBar#Paused::chunk  {{ background: {p.warning}; }}
 QProgressBar#Stalled::chunk {{ background: {p.warning}; }}
+
+/* ---------- sliders ------------------------------------------------ */
+
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {p.border_strong};
+    border-radius: 2px;
+}}
+QSlider::sub-page:horizontal {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                stop:0 {p.accent}, stop:1 {p.accent2});
+    border-radius: 2px;
+}}
+QSlider::handle:horizontal {{
+    background: #ffffff;
+    border: 2px solid {p.accent};
+    width: 10px;
+    height: 10px;
+    margin: -5px 0;
+    border-radius: 7px;
+}}
+QSlider::handle:horizontal:hover {{ border-color: {p.accent2}; }}
+QSlider::groove:horizontal:disabled {{ background: {p.border}; }}
+QSlider::sub-page:horizontal:disabled {{ background: {p.border_strong}; }}
 
 /* ---------- scroll --------------------------------------------------- */
 

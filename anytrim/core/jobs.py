@@ -15,9 +15,13 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from .clips import clip_filename, clip_folder
+from .clips import (
+    clip_filename, clip_folder, crop_pixels, fit_rect, probe_duration,
+    probe_size, vertical_args,
+)
 from .downloader import (
-    DownloadRequest, DownloadResult, Progress, run_download, run_local_clip,
+    DownloadRequest, DownloadResult, Progress, run_download, run_ffmpeg,
+    run_local_clip,
 )
 from .history import Entry
 from .settings import Settings
@@ -101,7 +105,12 @@ def run_entry(
     * ``clip_local``  -> ffmpeg stream copy out of a file already on disk
     * ``clip_remote`` -> yt-dlp ``--download-sections`` for just that range
     * anything else   -> an ordinary yt-dlp download
+
+    A clip with ``vertical`` set is cropped and re-encoded instead.
     """
+    if entry.is_clip and entry.vertical:
+        return run_vertical(tools, settings, entry, on_progress, stop_event)
+
     if entry.kind == "clip_local":
         out = clip_output_path(entry)
         actual = (entry.clip_actual_start
@@ -117,3 +126,69 @@ def run_entry(
         tools, settings, request_for(entry),
         on_progress=on_progress, stop_event=stop_event,
     )
+
+
+def vertical_output_path(entry: Entry) -> Path:
+    folder, stem = clip_paths(entry)
+    return folder / f"{stem} vertical.mp4"
+
+
+def run_vertical(
+    tools: Toolchain,
+    settings: Settings,
+    entry: Entry,
+    on_progress: ProgressHook | None = None,
+    stop_event: threading.Event | None = None,
+) -> DownloadResult:
+    """Crop one clip (9:16 or any shape) and re-encode it.
+
+    A local source is read directly. A URL is first fetched losslessly, as
+    an ordinary remote clip would be, into a temporary file next to the
+    output; that file is deleted once the vertical clip is written.
+    """
+    if not tools.ffmpeg:
+        return DownloadResult(False, -1, "", "ffmpeg was not found.")
+    out = vertical_output_path(entry)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    length = entry.clip_length
+    temp: Path | None = None
+
+    if entry.kind == "clip_local":
+        source, begin = entry.source_path, entry.clip_start
+        if not Path(source).is_file():
+            return DownloadResult(False, -1, "", f"Source file is gone: {source}")
+    else:
+        req = request_for(entry)
+        req.out_template = req.out_template.replace(".%(ext)s",
+                                                    " source.%(ext)s")
+        got = run_download(tools, settings, req, on_progress=on_progress,
+                           stop_event=stop_event)
+        if not got.ok or not Path(got.filepath).is_file():
+            return got if not got.ok else DownloadResult(
+                False, got.returncode, "", "The downloaded range was not found.")
+        temp = Path(got.filepath)
+        source = str(temp)
+        # The fetched range starts at the keyframe before the IN point, and
+        # its end is exact, so whatever is longer than asked is lead-in.
+        fetched = probe_duration(tools, source) or length
+        begin = max(0.0, fetched - length)
+
+    try:
+        size = probe_size(tools, source)
+        if size is None:
+            return DownloadResult(False, -1, "",
+                                  "Could not read the video's frame size.")
+        x, y, w, h = entry.crop_x, entry.crop_y, entry.crop_w, entry.crop_h
+        if entry.crop_aspect > 0:
+            # The page may not have measured the source yet (a link, a
+            # fresh mode flip), so re-fit the shape to the real frame here,
+            # keeping the crop's centre and zoom.
+            x, y, w, h = fit_rect(size[0] / size[1], entry.crop_aspect,
+                                  min(1 / w, 1 / h), x + w / 2, y + h / 2)
+        box = crop_pixels(*size, (x, y, w, h))
+        cmd = vertical_args(tools, source, str(out), begin, length, box)
+        return run_ffmpeg(cmd, str(out), length, on_progress, stop_event,
+                          low_priority=True)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)

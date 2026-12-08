@@ -12,19 +12,22 @@ never touches the clip that is actually produced.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFileDialog, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QScrollArea,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QScrollArea,
     QSizePolicy, QSlider, QSpinBox, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from ...core import clips as C
 from ...core.clips import MAX_CLIPS, ClipPlan, ClipRange
+from ...core.downloader import folder_error
 from ...core.formats import CODEC_PREFS, QUALITY_PRESETS, FormatChoice
 from ...core.history import Entry, History
 from ...core.probe import MediaInfo
@@ -34,8 +37,10 @@ from ..preview import (
     AUDIO_AVAILABLE, PREVIEW_H, PREVIEW_W, ClipPreview, FrameWorker,
     StreamUrlWorker,
 )
+from ..cropview import CropView
 from ..timeline import ClipTimeline
-from ..widgets import Card, faint, section_label
+from ..workers import ProbeWorker
+from ..widgets import Card, SegmentedControl, faint, section_label
 
 COL_NUM, COL_ON, COL_IN, COL_OUT, COL_LEN, COL_REAL = range(6)
 MAX_CLIPS = 20
@@ -71,6 +76,11 @@ class ProbeDurationWorker(QThread):
 class ClipsPage(QWidget):
     queue_requested = Signal(object)
     go_to_queue = Signal()
+    mode_requested = Signal(str)          # "lossless" | "vertical"
+
+    #: The Vertical page is this page plus a crop; see pages/vertical.py.
+    vertical = False
+    max_clips = MAX_CLIPS
 
     def __init__(self, tools: Toolchain, st: Settings, history: History,
                  parent: QWidget | None = None):
@@ -81,8 +91,11 @@ class ClipsPage(QWidget):
         self._kf: KeyframeWorker | None = None
         self._dur: ProbeDurationWorker | None = None
         self._url_worker: StreamUrlWorker | None = None
+        self._link_probe: ProbeWorker | None = None
+        self._old_workers: list[QThread] = []    # replaced, still running
         self._frames: dict[int, FrameWorker] = {}
         self._pending_create = False
+        self._relinked = False           # see _link_refused
         self._scrubbing = False
         # (row, start, end) the preview is currently loaded with, so we can
         # tell when the user has moved on to a different clip.
@@ -116,6 +129,8 @@ class ClipsPage(QWidget):
         lay.addWidget(self._build_timeline_card())
         lay.addWidget(self._build_table())
         lay.addStretch(0)
+        lay.insertWidget(0, self._build_mode_bar())
+        self.body_lay = lay
         self.scroll.setWidget(body)
         outer.addWidget(self.scroll, 1)
 
@@ -132,6 +147,75 @@ class ClipsPage(QWidget):
         self._thumb_timer.timeout.connect(self._refresh_thumbs)
 
         self._sync_all()
+
+    # -------------------------------------------------------- mode switch
+    def _build_mode_bar(self) -> QWidget:
+        """Lossless or Vertical: two pages behind one switch.
+
+        Flipping it shows the other page, which takes over the loaded video
+        and clips (see adopt), so the switch feels like one page changing.
+        """
+        card = Card()
+        row = QHBoxLayout(card)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.setSpacing(12)
+        row.addWidget(section_label("Mode"))
+        self.mode_seg = SegmentedControl([("lossless", "Lossless clips"),
+                                          ("vertical", "Vertical clips  9:16")])
+        self.mode_seg._group.button(1).setObjectName("SegOn")
+        self.mode_seg.set_value("vertical" if self.vertical else "lossless")
+        self.mode_seg.setToolTip(
+            "Lossless: an exact copy, instant. Vertical: cropped for Shorts, "
+            "Reels and TikTok, re-rendered on this PC.")
+        self.mode_seg.changed.connect(self._on_mode)
+        row.addWidget(self.mode_seg, 0)
+        row.addWidget(faint(
+            "Cropped for Shorts, Reels and TikTok — re-rendered on this PC."
+            if self.vertical else
+            "An exact copy of the source — nothing is re-encoded."), 1)
+        return card
+
+    def _on_mode(self, key: str) -> None:
+        if (key == "vertical") != self.vertical:
+            # This page keeps its own mode; the window shows the other one.
+            self.mode_seg.set_value("vertical" if self.vertical else "lossless")
+            self.mode_requested.emit(key)
+
+    def adopt(self, other: "ClipsPage") -> None:
+        """Take over *other*'s video and clips when the mode switch flips."""
+        other._stop_player()
+        self._stop_player()
+        self.dest_edit.setText(other.dest_edit.text())
+        if not other.plan.title:
+            return
+        self.plan = copy.deepcopy(other.plan)
+        dropped = len(self.plan.ranges) - self.max_clips
+        del self.plan.ranges[self.max_clips:]
+        for r in self.plan.ranges:
+            r.actual_start = None            # keyframe results are per mode
+        self.preview_source = other.preview_source
+        self.src_lab.setText(other.src_lab.text())
+        self.mode_lab.setText(other.mode_lab.text())
+        self.link_edit.setText(other.link_edit.text())
+        self.remote_row.setVisible(not self.plan.is_local)
+        self.qual.setCurrentIndex(other.qual.currentIndex())
+        self.codec.setCurrentIndex(other.codec.currentIndex())
+        self.count.blockSignals(True)
+        self.count.setValue(len(self.plan.ranges))
+        self.count.blockSignals(False)
+        self.timeline.set_current(
+            max(0, min(other.timeline.current, len(self.plan.ranges) - 1)))
+        for mine, theirs in ((self.screen, other.screen),
+                             (self.in_thumb, other.in_thumb),
+                             (self.out_thumb, other.out_thumb)):
+            mine.set_image(theirs.image)
+        self._sync_all()
+        if self.preview_source:
+            self._queue_thumbs()
+        elif not self.plan.is_local:
+            self._resolve_stream(self.plan.url)
+        self._note(f"Kept the first {self.max_clips} clips." if dropped > 0
+                   else "")
 
     # ------------------------------------------------------- source card
     def _build_source_card(self) -> QWidget:
@@ -154,6 +238,23 @@ class ClipsPage(QWidget):
         browse.clicked.connect(self._browse)
         row.addWidget(browse)
         v.addLayout(row)
+
+        # Or straight from a link: only the chosen ranges are fetched.
+        link = QHBoxLayout()
+        link.setSpacing(9)
+        link.addWidget(section_label("Link"))
+        self.link_edit = QLineEdit()
+        self.link_edit.setPlaceholderText(
+            "Paste a video link and press Enter — YouTube, Vimeo, X, …")
+        self.link_edit.setClearButtonEnabled(True)
+        self.link_edit.returnPressed.connect(self._load_link)
+        link.addWidget(self.link_edit, 1)
+        self.link_btn = QPushButton("Load link")
+        self.link_btn.setObjectName("Ghost")
+        self.link_btn.setCursor(Qt.PointingHandCursor)
+        self.link_btn.clicked.connect(self._load_link)
+        link.addWidget(self.link_btn)
+        v.addLayout(link)
 
         self.src_lab = QLabel("Nothing loaded")
         self.src_lab.setObjectName("Title")
@@ -206,11 +307,12 @@ class ClipsPage(QWidget):
 
         row.addWidget(section_label("Clips"))
         self.count = QSpinBox()
-        self.count.setRange(1, MAX_CLIPS)
+        self.count.setRange(1, self.max_clips)
         self.count.setValue(1)
         self.count.setFixedWidth(68)
         self.count.setToolTip(
-            f"Number of IN/OUT pairs, up to {MAX_CLIPS}. Ranges may overlap."
+            f"Number of IN/OUT pairs, up to {self.max_clips}. Ranges may "
+            "overlap."
         )
         self.count.valueChanged.connect(self._set_count)
         row.addWidget(self.count)
@@ -247,8 +349,8 @@ class ClipsPage(QWidget):
         row.addWidget(self.gen_len)
         row.addWidget(faint("×"))
         self.gen_count = QSpinBox()
-        self.gen_count.setRange(1, MAX_CLIPS)
-        self.gen_count.setValue(10)
+        self.gen_count.setRange(1, self.max_clips)
+        self.gen_count.setValue(min(10, self.max_clips))
         self.gen_count.setFixedWidth(62)
         row.addWidget(self.gen_count)
         self.gen_btn = QPushButton("Lay out")
@@ -290,36 +392,39 @@ class ClipsPage(QWidget):
         self.state_lab = faint("")
         top.addWidget(self.state_lab)
         v.addLayout(top)
+        self.preview_lay = v
 
         strip = QHBoxLayout()
         strip.setSpacing(12)
 
-        self.in_thumb = QLabel("IN")
-        self.out_thumb = QLabel("OUT")
-        for lab, cap in ((self.in_thumb, "IN"), (self.out_thumb, "OUT")):
-            lab.setObjectName("Thumb")
-            lab.setFixedSize(int(150 * 16 / 9) // 2 * 2, 150)
-            lab.setAlignment(Qt.AlignCenter)
-            lab.setText(cap)
+        # Painted frame views: cheaper per frame than rescaling a pixmap,
+        # and the Vertical page draws its crop on the same widgets.
+        self.in_thumb = CropView("IN")
+        self.out_thumb = CropView("OUT")
+        for view in (self.in_thumb, self.out_thumb):
+            view.setFixedSize(int(150 * 16 / 9) // 2 * 2, 150)
 
         incol = QVBoxLayout()
         incol.setSpacing(4)
+        incol.addStretch(1)
         incol.addWidget(faint("At the IN point"))
         incol.addWidget(self.in_thumb)
+        incol.addStretch(1)
         strip.addLayout(incol)
 
-        self.screen = QLabel("Select a clip and press Play")
-        self.screen.setObjectName("Thumb")
+        self.screen = CropView("Select a clip and press Play",
+                               interactive=self.vertical)
         self.screen.setMinimumSize(PREVIEW_W // 2, PREVIEW_H // 2)
-        self.screen.setAlignment(Qt.AlignCenter)
         self.screen.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.screen.setFixedHeight(PREVIEW_H)
         strip.addWidget(self.screen, 1)
 
         outcol = QVBoxLayout()
         outcol.setSpacing(4)
+        outcol.addStretch(1)
         outcol.addWidget(faint("At the OUT point"))
         outcol.addWidget(self.out_thumb)
+        outcol.addStretch(1)
         strip.addLayout(outcol)
 
         v.addLayout(strip)
@@ -532,7 +637,8 @@ class ClipsPage(QWidget):
         self.out_lab.setStyleSheet("font-size: 13px; font-weight: 600;")
         self.out_lab.setWordWrap(True)
         col.addWidget(self.out_lab)
-        col.addWidget(faint("Lossless stream copy — nothing is re-encoded."))
+        self.copy_note = faint("Lossless stream copy — nothing is re-encoded.")
+        col.addWidget(self.copy_note)
         row.addLayout(col, 1)
         self.create_btn = QPushButton("Create clips")
         self.create_btn.setObjectName("Primary")
@@ -586,12 +692,46 @@ class ClipsPage(QWidget):
         if path:
             self.load_local(path, Path(path).stem)
 
+    def _load_link(self) -> None:
+        url = self.link_edit.text().strip()
+        if not url:
+            self.link_edit.setFocus()
+            return
+        if "://" not in url and "." not in url:
+            self.mode_lab.setText("That does not look like a link.")
+            return
+        if self._link_probe is not None and self._link_probe.isRunning():
+            return
+        self.link_btn.setEnabled(False)
+        self.link_btn.setText("Reading…")
+        self.mode_lab.setText("Reading the link…")
+        self._link_probe = ProbeWorker(self.tools, url,
+                                       self.st.cookies_from_browser)
+        self._link_probe.done.connect(self._on_link_probed)
+        self._link_probe.failed.connect(self._on_link_failed)
+        self._link_probe.start()
+
+    def _on_link_probed(self, info: MediaInfo) -> None:
+        self.link_btn.setEnabled(True)
+        self.link_btn.setText("Load link")
+        if info.is_live:
+            self.mode_lab.setText("Live streams cannot be clipped until they "
+                                  "end.")
+            return
+        self.load_remote(info)
+
+    def _on_link_failed(self, msg: str) -> None:
+        self.link_btn.setEnabled(True)
+        self.link_btn.setText("Load link")
+        self.mode_lab.setText(f"Could not read that link: {msg}")
+
     def load_local(self, path: str, title: str) -> None:
         self._stop_player()
         self.plan = ClipPlan(title=title, source_path=path,
                              out_dir=self.dest_edit.text().strip()
                              or self.st.download_dir)
         self.preview_source = path
+        self.link_edit.clear()
         self.src_lab.setText(title)
         self.mode_lab.setText(f"Cutting straight from the file on disk — {path}")
         self.remote_row.hide()
@@ -605,11 +745,13 @@ class ClipsPage(QWidget):
 
     def load_remote(self, info: MediaInfo) -> None:
         self._stop_player()
+        self._relinked = False
         self.plan = ClipPlan(title=info.title, url=info.url,
                              duration=info.duration or 0.0,
                              out_dir=self.dest_edit.text().strip()
                              or self.st.download_dir)
         self.preview_source = ""
+        self.link_edit.setText(info.url)
         self.src_lab.setText(info.title)
         self.mode_lab.setText(
             "Downloading only the selected ranges — the rest is never fetched."
@@ -621,9 +763,18 @@ class ClipsPage(QWidget):
         self._reset_ranges(1)
         self._sync_all()
 
-        # Resolve a small progressive stream so the preview can seek it.
+        self._resolve_stream(info.url)
+
+    def _resolve_stream(self, url: str) -> None:
+        """Find a small progressive stream so the preview can seek it."""
         self.prev_note.setText("Preparing preview stream…")
-        self._url_worker = StreamUrlWorker(self.tools, info.url,
+        # A running QThread must not be dropped: keep it until it ends.
+        self._old_workers = [w for w in self._old_workers if w.isRunning()]
+        if self._url_worker is not None and self._url_worker.isRunning():
+            self._url_worker.done.disconnect()
+            self._url_worker.failed.disconnect()
+            self._old_workers.append(self._url_worker)
+        self._url_worker = StreamUrlWorker(self.tools, url,
                                            self.st.cookies_from_browser)
         self._url_worker.done.connect(self._on_stream_url)
         self._url_worker.failed.connect(
@@ -637,7 +788,17 @@ class ClipsPage(QWidget):
             "Preview is a throwaway low-res render — the clip itself is a "
             "lossless copy."
         )
+        self._sync_all()                    # Play needs the source: enable it
         self._queue_thumbs()
+
+    def _link_refused(self, msg: str) -> bool:
+        """YouTube sometimes refuses a stream link (403), and every link
+        expires after a few hours: fetch a fresh one, once per success."""
+        if self.plan.is_local or "403" not in msg or self._relinked:
+            return False
+        self._relinked = True
+        self._resolve_stream(self.plan.url)
+        return True
 
     def _on_duration(self, secs: float) -> None:
         self.plan.duration = secs or None
@@ -700,11 +861,9 @@ class ClipsPage(QWidget):
         self.timeline.set_lane_height(self.vzoom)
         self.timeline.set_current(0)
         self.note_lab.setText("")
-        self.screen.setPixmap(QPixmap())
         self.screen.setText("Select a clip and press Play")
-        for lab, cap in ((self.in_thumb, "IN"), (self.out_thumb, "OUT")):
-            lab.setPixmap(QPixmap())
-            lab.setText(cap)
+        for view, cap in ((self.in_thumb, "IN"), (self.out_thumb, "OUT")):
+            view.setText(cap)
         self._sync_all()
         self._queue_thumbs()
 
@@ -739,7 +898,7 @@ class ClipsPage(QWidget):
             span=self.gen_len.value(),
             count=self.gen_count.value(),
             duration=self.plan.duration,
-            limit=MAX_CLIPS,
+            limit=self.max_clips,
         )
         if not ranges:
             self._note(f"Cannot lay these out — {note}.")
@@ -799,7 +958,9 @@ class ClipsPage(QWidget):
             length.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             t.setItem(i, COL_LEN, length)
 
-            if r.actual_start is None:
+            if self.vertical:
+                real = f"{C.format_timestamp(r.start, True)}  (exact, re-rendered)"
+            elif r.actual_start is None:
                 real = ("— press Check keyframes" if self.plan.is_local
                         else "snaps to a keyframe when fetched")
             elif r.lead_in < 0.001:
@@ -831,7 +992,8 @@ class ClipsPage(QWidget):
         self.create_btn.setEnabled(n > 0)
         self.create_btn.setText(
             f"Create {n} clip{'s' if n != 1 else ''}" if n else "Create clips")
-        self.snap_btn.setEnabled(self.plan.is_local and n > 0)
+        self.snap_btn.setEnabled(self.plan.is_local and n > 0
+                                 and not self.vertical)
         # Only offer "Lay out" once the length is known: without it the
         # generator has nothing to fit the clips into.
         ready = bool(self.plan.duration)
@@ -913,12 +1075,16 @@ class ClipsPage(QWidget):
             w.start()
 
     def _on_frame(self, slot: int, when: float, img) -> None:
-        target = self.in_thumb if slot == 0 else self.out_thumb
-        target.setPixmap(QPixmap.fromImage(img).scaled(
-            target.width(), target.height(),
-            Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self._relinked = False
+        (self.in_thumb if slot == 0 else self.out_thumb).set_image(img)
+        # Nothing playing: show the IN frame on the big screen too, so the
+        # clip is visible (and, on the Vertical page, framable) at once.
+        if slot == 0 and self.preview.state == "stopped":
+            self.screen.set_image(img)
 
     def _on_frame_failed(self, slot: int, msg: str) -> None:
+        if self._link_refused(msg):
+            return                          # thumbnails re-queue on the new link
         target = self.in_thumb if slot == 0 else self.out_thumb
         target.setText("no frame")
 
@@ -955,7 +1121,8 @@ class ClipsPage(QWidget):
         if not r or not self.preview_source:
             return
         self._bound = self._signature()
-        self.screen.setText("Decoding…")
+        if self.screen.image is None:     # keep the last frame up, no flash
+            self.screen.setText("Decoding…")
         self.preview.play(self.preview_source, r.start, r.length, offset)
 
     def _on_play_clicked(self) -> None:
@@ -1012,9 +1179,7 @@ class ClipsPage(QWidget):
                 QTimer.singleShot(120, self._start_playback)
 
     def _on_play_frame(self, img, at: float) -> None:
-        self.screen.setPixmap(QPixmap.fromImage(img).scaled(
-            self.screen.width(), self.screen.height(),
-            Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.screen.set_image(img)
 
     def _on_position(self, at: float) -> None:
         if self._scrubbing:
@@ -1035,12 +1200,22 @@ class ClipsPage(QWidget):
         self.play_btn.setText("Play")
         self.stop_btn.setEnabled(False)
         self.state_lab.setText("")
+        if self._link_refused(msg):
+            self.screen.setText("Refreshing the preview link — press Play again")
+            return
         self.screen.setText("Preview failed")
         self.prev_note.setText(f"Preview failed: {msg}")
 
     def _stop_player(self) -> None:
         self._bound = None
         self.preview.stop()
+
+    def hideEvent(self, event) -> None:                  # noqa: N802
+        # Leaving the page pauses the preview: nobody is watching, and on a
+        # slow PC the decode would compete with whatever page is shown.
+        if self.preview.state in ("playing", "buffering"):
+            self.preview.pause()
+        super().hideEvent(event)
 
     # ------------------------------------------------------- keyframes
     def _snap(self, create_after: bool = False) -> None:
@@ -1074,7 +1249,7 @@ class ClipsPage(QWidget):
 
     # ---------------------------------------------------------- create
     def _create(self) -> None:
-        if self.plan.is_local:
+        if self.plan.is_local and not self.vertical:
             self._snap(create_after=True)
         else:
             self._enqueue()
@@ -1084,7 +1259,15 @@ class ClipsPage(QWidget):
         if not active:
             return
         out_dir = self.plan.out_dir or self.st.download_dir
-        C.clip_folder(out_dir, self.plan.title).mkdir(parents=True, exist_ok=True)
+        try:
+            C.clip_folder(out_dir, self.plan.title).mkdir(parents=True,
+                                                          exist_ok=True)
+        except OSError as exc:
+            # Said out loud: a failure here used to vanish, and Create
+            # looked like a button that did nothing.
+            QMessageBox.warning(self, "Cannot save clips there",
+                                folder_error(exc))
+            return
 
         choice = FormatChoice(mode="both", kind="preset",
                               quality=self.qual.currentData() or "best",
@@ -1099,6 +1282,7 @@ class ClipsPage(QWidget):
                                    else -1.0),
                 out_dir=out_dir, duration=r.length,
                 spec_label=f"{r.label}  ·  {C.format_timestamp(r.length)}",
+                **self._entry_extras(),
             )
             if self.plan.is_local:
                 entries.append(Entry(kind="clip_local",
@@ -1115,3 +1299,7 @@ class ClipsPage(QWidget):
                                      **common))
         self.queue_requested.emit(entries)
         self.go_to_queue.emit()
+
+    def _entry_extras(self) -> dict:
+        """Extra Entry fields; the Vertical page adds its crop."""
+        return {}

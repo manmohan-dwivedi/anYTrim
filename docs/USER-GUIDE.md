@@ -246,10 +246,12 @@ ever re-encoded.
 | **A file on disk** | ffmpeg stream copy out of the file | ~instant (30 s cut from a 27 GB file took 0.1 s) |
 | **A URL** | yt-dlp fetches *only* the chosen ranges | downloads just those seconds, not the whole video |
 
-Three ways in:
+Ways in:
 
 - **Clips tab → Open video file…** or pick any finished download from the
   dropdown.
+- **Clips tab → Link:** paste a video link and press **Enter** (or **Load
+  link**). Only the ranges you pick are ever downloaded.
 - **Download tab → Clip instead…** — fetch a link, then clip it rather than
   grabbing the whole thing.
 - **History → Create clips** on any row whose file is still on disk.
@@ -291,8 +293,12 @@ being decoded — stop measured at about 25 ms mid-playback.
 
 **Audio is the master clock.** Video frames wait on the audio position
 rather than on a wall clock, which is what keeps a long clip in sync;
-measured drift was 0.00 s per second. Scrubbing restarts the decode at the
-new offset, because ffmpeg cannot seek in place.
+measured drift was 0.00 s per second. Silence played while the sound is
+still loading does not count as playback, so the picture never runs ahead
+of the sound. On a slow PC a frame that is already late is skipped instead
+of shown, so playback stays in sync rather than drifting into slow motion.
+Scrubbing restarts the decode at the new offset, because ffmpeg cannot seek
+in place. Switching to another tab pauses the preview.
 
 **Reset** (next to Add) returns to a single clip with the zoom fitted and
 keyframe results cleared, keeping the loaded video.
@@ -317,6 +323,59 @@ timeline horizontally and the view scrolls sideways, so you can place an edge
 to the second. **Fit** returns to the whole video. **Rows −/+** makes the
 clip lanes taller or shorter, which helps when you have many overlapping
 clips. The whole page scrolls.
+
+### Vertical clips — the Mode switch
+
+For Shorts, Reels and TikTok, flip **Mode** at the top of the Clips tab from
+**Lossless clips** to **Vertical clips**. The loaded video and your clips
+come along; flip back and they return. Vertical mode is the same page with
+one addition, a crop: every source, the link box, the timeline, the table
+and the preview work exactly the same. It is also the one thing anYTrim does
+that is **not** lossless — a crop changes which pixels exist, so every clip
+is re-rendered on your computer as an H.264 `.mp4`. A red note under the
+switch says so.
+
+Ways in: flip the switch with a video already loaded, open a file or paste a
+link in vertical mode, or fetch a link on the Download tab and press
+**Vertical clip…**.
+
+**Click and go:** a centred, full-height 9:16 crop is ready as soon as a
+video loads. Press **Create** and you are done.
+
+To frame it yourself, use the crop window drawn on the preview:
+
+- **Drag inside** the window to move it.
+- **Drag a corner or an edge** to resize it. With a shape picked, it keeps
+  that shape.
+- **Mouse wheel** or the **Zoom** slider zooms in and out.
+- **Double-click** or **Reset** puts it back to the largest window of that
+  shape, centred.
+- The shape buttons above the preview pick **9:16**, **1:1**, **4:5** or
+  **16:9**. **Free** unlocks it, so any edge moves on its own.
+
+The IN/OUT thumbnails show the same crop, and you can frame it before
+pressing Play: the IN frame appears on the big preview. The crop follows the
+real picture, so a 4:3 or portrait source is framed correctly inside its
+black bars. One crop applies to every clip.
+
+**Standard PC / Powerful PC** (top right) sizes the work for your computer:
+
+| | Clips per batch | Rendering at once |
+|---|---|---|
+| **Standard PC** (default) | up to 3 — flipping to vertical keeps the first 3 | one |
+| **Powerful PC** — 6+ cores, 16 GB | up to 8 | two |
+
+A render already uses every core, so running more at once only slows each
+one down. Downloads in the queue are not affected by this limit.
+
+- The IN point is **exact** — re-rendering removes the keyframe snap, so
+  there is no **Check keyframes** button here.
+- Files are named `… vertical.mp4`, beside your normal clips. The long side
+  is capped at 1920 px, so a 4K source comes out at 1080×1920 for 9:16;
+  smaller crops keep their own size.
+- Rendering runs at low priority, so the PC stays usable. On a slow machine,
+  keep **Standard PC** and use a 1080p source. **Check minimum
+  requirements** jumps to the full list at the bottom of the page.
 
 ### Where clips are saved
 

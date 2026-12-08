@@ -56,7 +56,8 @@ class Release:
 
 # ------------------------------------------------------------------ versions
 def parse_version(text: str) -> tuple[int, ...] | None:
-    match = re.fullmatch(r"v?(\d+(?:\.\d+)*)", (text or "").strip())
+    # A pre-release suffix (1.1.0-alpha) is read as its numbers.
+    match = re.fullmatch(r"v?(\d+(?:\.\d+)*)(?:-[0-9A-Za-z.]+)?", (text or "").strip())
     return tuple(int(p) for p in match.group(1).split(".")) if match else None
 
 
@@ -70,7 +71,10 @@ def is_newer(candidate: str, current: str = about.VERSION) -> bool:
     if a is None or b is None:
         return False
     width = max(len(a), len(b))         # 1.0 and 1.0.0 are the same release
-    return a + (0,) * (width - len(a)) > b + (0,) * (width - len(b))
+    a, b = a + (0,) * (width - len(a)), b + (0,) * (width - len(b))
+    if a == b:                          # 1.1.0 is newer than 1.1.0-alpha
+        return "-" in current and "-" not in candidate
+    return a > b
 
 
 # ------------------------------------------------------------------- network

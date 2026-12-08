@@ -11,11 +11,29 @@ import re
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
-from .settings import Settings
+from .settings import Settings, cookie_failure
+
+
+def folder_error(exc: OSError) -> str:
+    """Explain a folder that could not be created or written.
+
+    The common cause on Windows 10/11 is Controlled folder access
+    (Ransomware protection): it blocks apps it does not know from writing
+    to Documents, Pictures, Videos and Desktop, and Python only sees "file
+    not found" or "access denied". The user saw a "Protected folder access
+    blocked" notification; this names the two ways out.
+    """
+    where = exc.filename or "that folder"
+    return (f"Windows would not let anYTrim write to “{where}”. If Windows "
+            "Security showed “Protected folder access blocked”, Controlled "
+            "folder access is guarding that folder: allow anYTrim (and ffmpeg "
+            "and yt-dlp) under Windows Security → Ransomware protection, or "
+            "choose a Save to folder outside Documents, Pictures, Videos and "
+            f"Desktop. ({exc.strerror or exc})")
 from .tools import CREATE_NO_WINDOW, Toolchain
 
 # Tag prefixes so our lines are unmistakable in the output stream.
@@ -308,16 +326,36 @@ def run_local_clip(
 
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     cmd = local_cut_args(tools, source, out_path, start, end, actual_start)
-
     begin = actual_start if actual_start is not None else start
-    total_secs = max(0.05, end - begin)
-    log: list[str] = []
+    return run_ffmpeg(cmd, out_path, max(0.05, end - begin),
+                      on_progress, stop_event)
 
-    proc = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace", bufsize=1,
-        creationflags=CREATE_NO_WINDOW,
-    )
+
+# Windows priority class for the re-encoding ffmpeg. A slow machine stays
+# usable while a vertical clip renders; it just takes a little longer.
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000 if sys.platform == "win32" else 0
+
+
+def run_ffmpeg(
+    cmd: list[str],
+    out_path: str,
+    total_secs: float,
+    on_progress: Callable[[Progress], None] | None = None,
+    stop_event: threading.Event | None = None,
+    low_priority: bool = False,
+) -> DownloadResult:
+    """Run one ffmpeg command that writes *out_path*, reporting progress."""
+    log: list[str] = []
+    flags = CREATE_NO_WINDOW | (BELOW_NORMAL_PRIORITY_CLASS if low_priority
+                                else 0)
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            creationflags=flags,
+        )
+    except OSError as exc:
+        return DownloadResult(False, -1, "", f"Could not start ffmpeg: {exc}")
 
     killed = threading.Event()
 
@@ -377,6 +415,28 @@ def run_local_clip(
 
 
 def run_download(
+    tools: Toolchain,
+    st: Settings,
+    req: DownloadRequest,
+    on_progress: Callable[[Progress], None] | None = None,
+    on_line: Callable[[str], None] | None = None,
+    stop_event: threading.Event | None = None,
+) -> DownloadResult:
+    """Run one download; see :func:`_run_download_once`.
+
+    If yt-dlp cannot read the chosen browser's cookies (missing, locked by
+    the open browser, or encrypted), the download is tried once more
+    without them: most videos need no sign-in.
+    """
+    res = _run_download_once(tools, st, req, on_progress, on_line, stop_event)
+    if (not res.ok and not res.cancelled and st.cookies_from_browser
+            and cookie_failure(" ".join([res.error, *res.log[-20:]]))):
+        res = _run_download_once(tools, replace(st, cookies_from_browser=""),
+                                 req, on_progress, on_line, stop_event)
+    return res
+
+
+def _run_download_once(
     tools: Toolchain,
     st: Settings,
     req: DownloadRequest,

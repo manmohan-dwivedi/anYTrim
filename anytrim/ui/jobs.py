@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from ..core.downloader import DownloadResult, Progress
+from ..core.downloader import DownloadResult, Progress, folder_error
 from ..core.history import Entry, History
 from ..core.jobs import clip_output_path, clip_paths, request_for, run_entry
 from ..core.settings import Settings
@@ -51,6 +51,8 @@ class DownloadWorker(QThread):
                 on_progress=lambda p: self.tick.emit(self.job_id, p),
                 stop_event=self.stop_event,
             )
+        except OSError as exc:
+            res = DownloadResult(False, -1, "", folder_error(exc))
         except Exception as exc:                        # noqa: BLE001
             res = DownloadResult(False, -1, "", f"{type(exc).__name__}: {exc}")
         self.done.emit(self.job_id, res)
@@ -123,11 +125,19 @@ class JobManager(QObject):
 
     def pump(self) -> None:
         limit = max(1, int(self.st.max_parallel_jobs))
+        # A render already uses every core, so running more at once only
+        # slows each one down; downloads are not limited by this.
+        renders = 2 if self.st.vertical_powerful else 1
         for job in list(self.jobs.values()):
             if self.active_count() >= limit:
                 return
-            if job.state == "queued":
-                self._start(job)
+            if job.state != "queued":
+                continue
+            if job.entry.vertical and sum(
+                    1 for j in self.jobs.values()
+                    if j.state == "running" and j.entry.vertical) >= renders:
+                continue
+            self._start(job)
 
     def _start(self, job: Job) -> None:
         job.entry.state = "running"

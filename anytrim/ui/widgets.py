@@ -2,14 +2,52 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractScrollArea, QAbstractSpinBox, QApplication, QButtonGroup,
+    QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QProgressBar, QPushButton, QSizePolicy, QTableWidget, QTableWidgetItem,
     QVBoxLayout, QWidget,
 )
 
 from ..core.formats import Fmt, human_size
+
+
+class WheelGuard(QObject):
+    """Scrolling a page must not change the boxes it passes over.
+
+    Qt lets the wheel change any combo or spin box under the pointer, so
+    scrolling Settings quietly switched "Cookies from browser" to the last
+    entry (chromium) and broke every download, and scrolling Clips changed
+    the clip count. Until a box is clicked, its wheel scrolls the page.
+    """
+
+    def eventFilter(self, obj, event) -> bool:              # noqa: N802
+        if not isinstance(obj, (QComboBox, QAbstractSpinBox)):
+            return False
+        if event.type() == QEvent.Polish:
+            # Their default WheelFocus lets the wheel itself focus the box
+            # before this filter sees it; click or Tab must do that instead.
+            obj.setFocusPolicy(Qt.StrongFocus)
+        elif event.type() == QEvent.Wheel and not obj.hasFocus():
+            area = obj.parent()
+            while area is not None and not isinstance(area, QAbstractScrollArea):
+                area = area.parent()
+            if area is not None:
+                # Moved directly: a re-sent wheel event carries its scroll
+                # phase, and Qt routes it straight back to this box.
+                bar = area.verticalScrollBar()
+                bar.setValue(bar.value() - round(
+                    event.angleDelta().y() / 120 * bar.singleStep()
+                    * QApplication.wheelScrollLines()))
+            return True
+        return False
+
+
+def install_wheel_guard(app: QApplication) -> None:
+    if not hasattr(app, "_wheel_guard"):
+        app._wheel_guard = WheelGuard(app)
+        app.installEventFilter(app._wheel_guard)
 
 
 class Card(QFrame):

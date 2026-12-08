@@ -110,6 +110,9 @@ class ClipTimeline(QWidget):
         line = QColor(pal.border) if pal else QColor("#242836")
         text = QColor(pal.muted) if pal else QColor("#8b90a0")
         faint = QColor(pal.faint) if pal else QColor("#5a5f70")
+        # Paint our own backdrop: the scroll area behind us falls back to
+        # the system's light window colour, a white strip on the dark theme.
+        p.fillRect(self.rect(), QColor(pal.surface) if pal else QColor("#161922"))
 
         # --- ruler -------------------------------------------------------
         track = QRectF(PAD_X, RULER_H - 9, self._track_w, 5)

@@ -32,6 +32,48 @@ def default_download_dir() -> str:
     return str(Path.home() / "Downloads")
 
 
+COOKIE_BROWSERS = ["chrome", "edge", "firefox", "brave", "opera", "vivaldi",
+                   "chromium"]
+
+# Where each browser keeps its profile on Windows: yt-dlp reads cookies from
+# there and fails every request when the folder is missing.
+_BROWSER_DIRS = {
+    "chrome": ("LOCALAPPDATA", r"Google\Chrome\User Data"),
+    "edge": ("LOCALAPPDATA", r"Microsoft\Edge\User Data"),
+    "firefox": ("APPDATA", r"Mozilla\Firefox\Profiles"),
+    "brave": ("LOCALAPPDATA", r"BraveSoftware\Brave-Browser\User Data"),
+    "opera": ("APPDATA", r"Opera Software\Opera Stable"),
+    "vivaldi": ("LOCALAPPDATA", r"Vivaldi\User Data"),
+    "chromium": ("LOCALAPPDATA", r"Chromium\User Data"),
+}
+
+
+def browser_installed(spec: str) -> bool:
+    """True if the browser in a cookies setting ("chrome", "chrome:Profile 1")
+    has a profile on this PC. Unknown names and other systems are trusted."""
+    name = spec.split(":")[0].split("+")[0].strip().lower()
+    if sys.platform != "win32" or name not in _BROWSER_DIRS:
+        return True
+    var, sub = _BROWSER_DIRS[name]
+    base = os.environ.get(var)
+    return not base or (Path(base) / sub).is_dir()
+
+
+def cookie_failure(text: str) -> bool:
+    """yt-dlp could not read the browser's cookies (missing, locked by the
+    open browser, or encrypted beyond its reach)."""
+    low = text.lower()
+    return "cookie" in low and ("database" in low or "decrypt" in low)
+
+
+def without_cookies(cmd: list[str]) -> list[str]:
+    """*cmd* with its ``--cookies-from-browser VALUE`` pair removed."""
+    if "--cookies-from-browser" not in cmd:
+        return list(cmd)
+    i = cmd.index("--cookies-from-browser")
+    return cmd[:i] + cmd[i + 2:]
+
+
 @dataclass
 class Settings:
     download_dir: str = field(default_factory=default_download_dir)
@@ -64,6 +106,9 @@ class Settings:
     # One request to api.github.com at start-up. Off means anYTrim makes
     # no network request of its own until "Check for updates" is pressed.
     check_updates: bool = True
+    # Vertical clips: False sizes them for a slow PC (3 per batch, one
+    # render at a time), True for a fast one (8, two at once).
+    vertical_powerful: bool = False
 
     @classmethod
     def load(cls) -> "Settings":
@@ -73,7 +118,14 @@ class Settings:
             except (json.JSONDecodeError, OSError):
                 return cls()
             known = {f.name for f in fields(cls)}
-            return cls(**{k: v for k, v in raw.items() if k in known})
+            st = cls(**{k: v for k, v in raw.items() if k in known})
+            # A browser that is not installed breaks every link (yt-dlp
+            # stops at "could not find ... cookies database"), so drop it.
+            if st.cookies_from_browser and not browser_installed(
+                    st.cookies_from_browser):
+                st.cookies_from_browser = ""
+                st.save()
+            return st
         return cls()
 
     def save(self) -> None:

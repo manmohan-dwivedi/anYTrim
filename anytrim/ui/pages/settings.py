@@ -23,7 +23,9 @@ from ... import about
 from ...core import updater
 from ...core.formats import human_size
 from ...core.history import HISTORY_PATH
-from ...core.settings import CONFIG_PATH, Settings
+from ...core.settings import (
+    CONFIG_PATH, COOKIE_BROWSERS, Settings, browser_installed,
+)
 from ...core.tools import Toolchain, app_dir, installer_script
 from ..widgets import Card, SpeedSpin, faint, section_label
 from ..workers import UpdateCheckWorker, UpdateDownloadWorker
@@ -200,8 +202,9 @@ class SettingsPage(QWidget):
     def _access(self) -> None:
         g = self._card("Access & appearance")
         self.cookie_combo = QComboBox()
+        # Only browsers this PC has: picking one it lacks broke every link.
         self.cookie_combo.addItems(
-            ["", "chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium"]
+            [""] + [b for b in COOKIE_BROWSERS if browser_installed(b)]
         )
         self.cookie_combo.setCurrentText(self.st.cookies_from_browser)
         self.cookie_combo.currentTextChanged.connect(

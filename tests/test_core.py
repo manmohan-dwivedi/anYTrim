@@ -352,6 +352,38 @@ check("a kernel mount-point error is explained, not echoed",
 check("an ordinary yt-dlp error is passed straight through",
       _explain("ERROR: Video unavailable", "ERROR: Video unavailable")
       == "ERROR: Video unavailable")
+_ck = ('ERROR: could not find chromium cookies database in '
+       '"C:\\Users\\x\\AppData\\Local\\Chromium\\User Data"')
+check("a cookie-browser failure says where to fix it",
+      "Cookies from browser" in _explain(_ck, _ck))
+
+from anytrim.core import settings as _S                             # noqa: E402
+check("a cookie failure is recognised", _S.cookie_failure(_ck)
+      and not _S.cookie_failure("ERROR: Video unavailable"))
+check("the cookie pair is dropped for the retry",
+      _S.without_cookies(["-g", "--cookies-from-browser", "chromium", "u"])
+      == ["-g", "u"])
+if sys.platform == "win32":
+    _la = Path(tempfile.mkdtemp(prefix="anytrim_la_"))
+    _old_la = os.environ.get("LOCALAPPDATA")
+    os.environ["LOCALAPPDATA"] = str(_la)
+    check("a browser with no profile folder is not installed",
+          not _S.browser_installed("chromium"))
+    (_la / "Chromium" / "User Data").mkdir(parents=True)
+    check("...and is once the folder exists",
+          _S.browser_installed("chromium:Profile 1"))
+    (_la / "Chromium" / "User Data").rmdir()
+    _cfg = Path(tempfile.mkdtemp(prefix="anytrim_cfg_")) / "settings.json"
+    _cfg.write_text('{"cookies_from_browser": "chromium"}', encoding="utf-8")
+    _old_cfg, _S.CONFIG_PATH = _S.CONFIG_PATH, _cfg
+    check("a saved browser this PC lacks is dropped at load",
+          _S.Settings.load().cookies_from_browser == ""
+          and '"cookies_from_browser": ""' in _cfg.read_text(encoding="utf-8"))
+    _S.CONFIG_PATH = _old_cfg
+    if _old_la is None:
+        os.environ.pop("LOCALAPPDATA", None)
+    else:
+        os.environ["LOCALAPPDATA"] = _old_la
 
 
 
@@ -387,6 +419,100 @@ check("a truncated file falls back to defaults",
       Settings.load().container == Settings().container)
 
 
+section("Vertical clips")
+import subprocess                                                   # noqa: E402
+
+_r916 = C.fit_rect(16 / 9, 9 / 16)
+_px = C.crop_pixels(1920, 1080, _r916)
+check("default: tallest 9:16 window, centred", _px == (656, 0, 606, 1080),
+      str(_px))
+check("zoom 2 halves the window",
+      C.crop_pixels(1920, 1080, C.fit_rect(16 / 9, 9 / 16, 2.0))[2:]
+      == (302, 540))
+check("a window pushed off the edge slides back inside",
+      C.clamp_rect((0.9, -0.2, 0.3, 0.5)) == (0.7, 0.0, 0.3, 0.5))
+check("a crop is never bigger than the frame or vanishingly small",
+      C.clamp_rect((0, 0, 3, 0.0001))[2:] == (1.0, C.MIN_SIDE))
+check("16:9 on a 16:9 source is the whole frame",
+      C.crop_pixels(1920, 1080, C.fit_rect(16 / 9, 16 / 9)) == (0, 0, 1920, 1080))
+check("a portrait source keeps its full width for 9:16",
+      C.crop_pixels(720, 1280, C.fit_rect(720 / 1280, 9 / 16)) == (0, 0, 720, 1280))
+for _w, _h in ((1920, 1080), (3840, 2160), (1280, 720), (853, 480), (1080, 1920)):
+    for _name, _a in C.ASPECTS:
+        for _z in (1.0, 1.7, 4.0):
+            _x, _y, _cw, _ch = C.crop_pixels(
+                _w, _h, C.fit_rect(_w / _h, _a or 0.75, _z, 0.2, 0.9))
+            if not (_x >= 0 and _y >= 0 and _x + _cw <= _w and _y + _ch <= _h
+                    and _cw % 2 == 0 and _ch % 2 == 0
+                    and abs(_cw / _ch - (_a or 0.75)) < 0.03):
+                check(f"{_name} fits at {_w}x{_h} zoom {_z}", False,
+                      str((_x, _y, _cw, _ch)))
+check("output keeps the crop's own size up to 1920",
+      C.output_size(606, 1080) == (606, 1080))
+check("a 4K crop is capped at 1920 on its long side",
+      C.output_size(1214, 2160) == (1078, 1920))
+vert = C.vertical_args(Toolchain("yt-dlp", "ffmpeg"), "in.mkv", "out.mp4",
+                       12.5, 30.0, C.crop_pixels(3840, 2160, _r916))
+check("vertical re-encodes with x264 veryfast",
+      vert[vert.index("-c:v") + 1:vert.index("-c:v") + 4]
+      == ["libx264", "-preset", "veryfast"])
+check("vertical starts exactly at the IN point",
+      vert[vert.index("-ss") + 1] == "12.500")
+check("4K is scaled down to 1920 tall", ":1920:flags" in
+      vert[vert.index("-vf") + 1])
+check("1080p is not scaled", "scale" not in C.vertical_args(
+    Toolchain("yt-dlp", "ffmpeg"), "a", "b", 0, 1, C.crop_pixels(1920, 1080, _r916))[
+    C.vertical_args(Toolchain("yt-dlp", "ffmpeg"), "a", "b", 0, 1,
+                    C.crop_pixels(1920, 1080, _r916)).index("-vf") + 1])
+check("an old history row without crop fields loads as not vertical",
+      Entry(**{"url": "x"}).vertical is False)
+
+# A real render, when ffmpeg is on this machine: a 3 s 1280x720 test pattern
+# cut from 1.0 s for 1.5 s must come out 404x720 (9:16), about 1.5 s long.
+from anytrim.core import tools as _tools_mod                        # noqa: E402
+from anytrim.core.jobs import run_entry                            # noqa: E402
+
+_real = _tools_mod.detect()
+if _real.ffmpeg and C._ffprobe_path(_real):
+    _vd = Path(tempfile.mkdtemp(prefix="anytrim_vert_"))
+    _src = _vd / "pattern.mkv"
+    subprocess.run([_real.ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=1280x720:rate=30:duration=3", "-f", "lavfi",
+                    "-i", "sine=duration=3", "-c:v", "libx264", "-c:a", "aac",
+                    str(_src)], check=True,
+                   creationflags=_tools_mod.CREATE_NO_WINDOW)
+    _res = run_entry(_real, Settings(), Entry(
+        kind="clip_local", source_path=str(_src), title="pattern",
+        clip_of="pattern", clip_index=1, clip_start=1.0, clip_end=2.5,
+        out_dir=str(_vd), vertical=True,
+        crop_x=0.0, crop_y=0.0, crop_w=0.3164, crop_h=1.0))
+    check("a vertical clip renders", _res.ok, _res.error)
+    if _res.ok:
+        check("it is named '... vertical.mp4'",
+              _res.filepath.endswith(" vertical.mp4"))
+        _sz = C.probe_size(_real, _res.filepath)
+        check("it is the crop asked for", _sz == (404, 720), str(_sz))
+        _len = C.probe_duration(_real, _res.filepath) or 0
+        check("it is the length asked for", abs(_len - 1.5) < 0.1, str(_len))
+    # The page worked the crop out for 16:9 but the source is 4:3 (it had
+    # not been measured yet): with the 9:16 kept, the render re-fits it.
+    _src43 = _vd / "four3.mkv"
+    subprocess.run([_real.ffmpeg, "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=640x480:rate=30:duration=2", "-c:v",
+                    "libx264", str(_src43)], check=True,
+                   creationflags=_tools_mod.CREATE_NO_WINDOW)
+    _res = run_entry(_real, Settings(), Entry(
+        kind="clip_local", source_path=str(_src43), title="four3",
+        clip_of="four3", clip_index=1, clip_start=0.0, clip_end=1.0,
+        out_dir=str(_vd), vertical=True, crop_aspect=9 / 16,
+        crop_x=0.342, crop_y=0.0, crop_w=0.3164, crop_h=1.0))
+    _sz = C.probe_size(_real, _res.filepath) if _res.ok else None
+    check("a 9:16 crop stays 9:16 on a source of another shape",
+          _sz == (270, 480), str(_sz))
+else:
+    print("  skip  real vertical render (ffmpeg not found)")
+
+
 section("Updater")
 
 # The updater downloads a file and runs it, so the checks that matter are
@@ -401,6 +527,9 @@ check("versions compare as numbers, not text", U.is_newer("v1.0.10", "1.0.9"))
 check("1.0 and 1.0.0 are the same release", not U.is_newer("1.0", "1.0.0"))
 check("an older release is never offered", not U.is_newer("1.0.4", "1.0.5"))
 check("a tag that does not parse is never newer", not U.is_newer("nightly", "1.0.5"))
+check("the alpha is not offered the older final", not U.is_newer("1.0.6", "1.1.0-alpha"))
+check("the alpha is offered its own final", U.is_newer("1.1.0", "1.1.0-alpha"))
+check("a final is not offered its alpha", not U.is_newer("1.1.0-alpha", "1.1.0"))
 check("the checksum line build.ps1 writes is read",
       U.parse_checksum("ab" * 32 + " *anYTrim-Setup-1.0.6.exe") == ("AB" * 32))
 

@@ -111,7 +111,8 @@ $tagline   = $meta[4].Trim()
 
 # Without this, Windows shows a blank Details tab on the .exe and SmartScreen
 # has nothing to name. PyInstaller wants it as a literal VSVersionInfo.
-$v4 = ($version -split '\.') + @('0','0','0','0')
+$numVersion = ($version -split '-')[0]       # 1.1.0-alpha -> 1.1.0: Windows wants numbers
+$v4 = ($numVersion -split '\.') + @('0','0','0','0')
 $fileVers = "$($v4[0]), $($v4[1]), $($v4[2]), 0"
 New-Item -ItemType Directory -Force -Path (Join-Path $root "build") | Out-Null
 $versionFile = Join-Path $root "build\version_info.txt"
@@ -227,7 +228,7 @@ if ($Installer) {
   }
 
   Write-Host "`nCompiling installer for $version..." -ForegroundColor Cyan
-  & $iscc "/DAppVersion=$version" "/DAppPublisher=$publisher" "/DAppUrl=$repoUrl" `
+  & $iscc "/DAppVersion=$version" "/DAppNumVersion=$numVersion" "/DAppPublisher=$publisher" "/DAppUrl=$repoUrl" `
           (Join-Path $root "installer\anYTrim.iss")
   if ($LASTEXITCODE -ne 0) {
     Write-Host "Inno Setup failed" -ForegroundColor Red
