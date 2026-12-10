@@ -24,7 +24,7 @@ identical to the source, in seconds, on any laptop or phone.**
 
 | | Download | |
 |---|---|---|
-| 🖥️ **Windows 10 or 11** | **[`anYTrim-Setup-1.0.6.exe`](https://github.com/manmohan-dwivedi/anYTrim/releases/latest)** | 40 MB · setup fetches everything else |
+| 🖥️ **Windows 10 or 11** | **[`anYTrim-Setup-1.0.7.exe`](https://github.com/manmohan-dwivedi/anYTrim/releases/latest)** | 40 MB · setup fetches everything else |
 | 📱 **Android 7 or newer** | **[`app-arm64-v8a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-arm64-v8a-release.apk)** | 54 MB · almost every phone · [32-bit phones](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk) |
 
 free forever · no account, no ads, no watermark
@@ -92,7 +92,7 @@ limit and no "pro" tier.
 
 </div>
 
-**1.** Download `anYTrim-Setup-1.0.6.exe` from that page.
+**1.** Download `anYTrim-Setup-1.0.7.exe` from that page.
 
 **2.** Double-click it. Click **Next** a few times. It installs in seconds and
 asks for no admin password.
@@ -134,7 +134,7 @@ SHA-256 checksum. Run this in PowerShell and compare it with the hash on the
 release page:
 
 ```powershell
-Get-FileHash .\anYTrim-Setup-1.0.6.exe -Algorithm SHA256
+Get-FileHash .\anYTrim-Setup-1.0.7.exe -Algorithm SHA256
 ```
 
 You can also skip the installer entirely and build the app yourself from
