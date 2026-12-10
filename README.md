@@ -84,7 +84,7 @@ limit and no "pro" tier.
 
 ## ⬇️ Install in three steps
 
-### 🖥️ On Windows
+### 💻 On Windows
 
 <div align="center">
 
