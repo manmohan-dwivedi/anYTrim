@@ -27,6 +27,9 @@ concurrency:
 
 jobs:
   sync:
+    # android-v* releases hold only the phone APKs. The site does not mirror
+    # them, so its download button never moves to that tag.
+    if: ${{ !startsWith(github.event.release.tag_name, 'android-') }}
     runs-on: ubuntu-latest
     steps:
       - name: Ask the site to re-read the releases
