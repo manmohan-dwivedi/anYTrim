@@ -19,11 +19,12 @@ TAGLINE = "Download and losslessly clip video, on Windows."
 # --- replace these two when you fork -------------------------------------
 GITHUB_USER = "manmohan-dwivedi"
 
-# GitHub Sponsors, because it needs no second account and takes no cut. To
-# use Buy Me a Coffee or Ko-fi instead, swap this one line for
-# "https://www.buymeacoffee.com/<handle>" and change DONATE_LABEL to match.
-DONATE_URL = f"https://github.com/sponsors/{GITHUB_USER}"
-DONATE_LABEL = "Sponsor this project"
+# The website's donate page, because it lists every way to give (GitHub
+# Sponsors, Buy Me a Coffee, and whatever is added later) and most people
+# have no GitHub account. A fork can point this straight at
+# f"https://github.com/sponsors/{GITHUB_USER}" instead.
+DONATE_URL = "https://www.8bitalgo.com/donate"
+DONATE_LABEL = "Donate"
 # -------------------------------------------------------------------------
 
 REPO_NAME = "anYTrim"

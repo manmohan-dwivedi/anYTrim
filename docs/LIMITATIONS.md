@@ -107,7 +107,9 @@ capped at 5,000 entries.
 
 Honest gaps, roughly in order of how often they would matter.
 
-- **Windows only.** Most of `core/` is portable, but `core/tools.py` looks
+- **Windows only** (the desktop app; phones have
+  [anYTrim for Android](../README.md#-on-android)). Most of `core/` is
+  portable, but `core/tools.py` looks
   in winget directories and the process-tree kill uses `taskkill`. Linux
   and macOS would mostly be those two files plus testing.
 - **The queue does not survive a restart.** History does, and interrupted

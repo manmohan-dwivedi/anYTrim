@@ -4,30 +4,38 @@
 
 ### Download any video. Cut clips out of it. Lose nothing.
 
-**anYTrim is a free Windows app that downloads video and cuts clips without
-re-encoding — so your clips come out pixel-for-pixel identical to the
-source, in seconds, on any laptop.**
+**anYTrim is a free app for Windows and Android that downloads video and
+cuts clips without re-encoding — so your clips come out pixel-for-pixel
+identical to the source, in seconds, on any laptop or phone.**
 
 <br>
 
 <a href="https://github.com/manmohan-dwivedi/anYTrim/releases/latest">
-  <img src="https://img.shields.io/badge/⬇%20%20Download%20for%20Windows-ff3d5a?style=for-the-badge&logoColor=white" alt="Download anYTrim for Windows" height="46">
+  <img src="https://img.shields.io/badge/⬇%20%20Download%20for%20Windows-ff3d5a?style=for-the-badge&logo=windows&logoColor=white" alt="Download anYTrim for Windows" height="46">
+</a>
+&nbsp;&nbsp;
+<a href="https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.6">
+  <img src="https://img.shields.io/badge/⬇%20%20Download%20for%20Android-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Download anYTrim for Android" height="46">
 </a>
 &nbsp;&nbsp;
 <a href="https://github.com/sponsors/manmohan-dwivedi">
   <img src="https://img.shields.io/badge/♥%20%20Sponsor-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor this project" height="46">
 </a>
 
-**`anYTrim-Setup-1.0.6.exe`** · 40 MB · free forever · no account, no ads, no watermark
-<br>
-<sub>Windows 10 or 11. Nothing else to install — setup fetches what it needs.</sub>
+| | Download | |
+|---|---|---|
+| 🖥️ **Windows 10 or 11** | **[`anYTrim-Setup-1.0.6.exe`](https://github.com/manmohan-dwivedi/anYTrim/releases/latest)** | 40 MB · setup fetches everything else |
+| 📱 **Android 7 or newer** | **[`app-arm64-v8a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-arm64-v8a-release.apk)** | 54 MB · almost every phone · [32-bit phones](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk) |
+
+free forever · no account, no ads, no watermark
 
 <br>
 
 [![Release](https://img.shields.io/github/v/release/manmohan-dwivedi/anYTrim?style=flat-square&color=ff3d5a&label=release)](https://github.com/manmohan-dwivedi/anYTrim/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/manmohan-dwivedi/anYTrim/total?style=flat-square&color=3ecf8e&label=downloads)](https://github.com/manmohan-dwivedi/anYTrim/releases)
 [![Licence](https://img.shields.io/badge/licence-MIT-5b8cff?style=flat-square)](LICENSE)
-[![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-install-in-three-steps)
+[![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-on-windows)
+[![Android](https://img.shields.io/badge/Android-7%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#-on-android)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
 [![Tests](https://img.shields.io/badge/tests-146%20passing-3ecf8e?style=flat-square)](#tests)
 
@@ -75,6 +83,8 @@ limit and no "pro" tier.
 ---
 
 ## ⬇️ Install in three steps
+
+### 🖥️ On Windows
 
 <div align="center">
 
@@ -174,6 +184,43 @@ powershell -ExecutionPolicy Bypass -File installer\install-tools.ps1
 ```
 
 Then run `anYTrim.bat`. Needs Python 3.12 or newer.
+
+</details>
+
+### 📱 On Android
+
+<div align="center">
+
+### [**Click here to download the Android app**](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-arm64-v8a-release.apk)
+
+</div>
+
+**1.** Open that link on your phone. It downloads `app-arm64-v8a-release.apk`
+(54 MB), which fits almost every phone made since 2017. On an old 32-bit
+phone, use [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk) (47 MB) instead.
+
+**2.** Open the file. The first time, Android asks to allow installs from
+your browser: tap **Settings**, turn on **Allow from this source**, and go
+back.
+
+**3.** Tap **Install**. Then open anYTrim and paste a link, or share one to
+it from any app.
+
+Needs Android 7 or newer. It is not on Google Play: the
+[Android release](https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.6) here and the anYTrim website are where it is
+published. Updates install over the top and keep your history.
+
+<details>
+<summary><b>❓ Android won't install it</b></summary>
+
+<br>
+
+- **"App not compatible"**: your phone is 32-bit. Use
+  [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk).
+- **Brazil, Indonesia, Singapore or Thailand**: since 30 September 2026,
+  certified phones there can block apps from developers Google has not
+  verified. Until anYTrim is registered, Android's advanced flow still
+  allows the install, after a one-time 24-hour wait.
 
 </details>
 
@@ -342,7 +389,7 @@ and audio formats. Written for people who have never thought about codecs.
 
 | | Minimum | Notes |
 |---|---|---|
-| **Operating system** | Windows 10 or 11, 64-bit | Windows only for now |
+| **Operating system** | Windows 10 or 11, 64-bit | On a phone, use the [Android app](#-on-android) |
 | **Processor** | Anything from the last decade | Clipping barely uses it |
 | **Memory** | 4 GB | The app idles around 170 MB |
 | **Graphics card** | **None** | Genuinely not used |
@@ -584,14 +631,19 @@ No ads. No telemetry. No account. No "pro" tier. No nag screens.
 <a href="https://github.com/sponsors/manmohan-dwivedi">
   <img src="https://img.shields.io/badge/♥%20%20Sponsor%20this%20project-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" height="46">
 </a>
+&nbsp;&nbsp;
+<a href="https://www.8bitalgo.com/donate">
+  <img src="https://img.shields.io/badge/☕%20%20Donate%20without%20GitHub-ff813f?style=for-the-badge&logoColor=white" alt="Donate on the anYTrim website" height="46">
+</a>
 
 </div>
 
 <br>
 
-If anYTrim saved you an afternoon, sponsoring is a lovely way to say so —
-and it's entirely optional. The same button lives inside the app under
-**Settings → About & support**.
+If anYTrim saved you an afternoon, a donation is a lovely way to say so —
+and it's entirely optional. No GitHub account? The
+[donate page](https://www.8bitalgo.com/donate) takes Buy Me a Coffee
+too. Both apps have a donate button in Settings.
 
 **Free things that help just as much:**
 
