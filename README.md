@@ -3,11 +3,11 @@
 <img src="docs/images/banner.png" alt="anYTrim" width="820">
 
 > [!NOTE]
-> **This is the `vertical-clip-alpha` branch: anYTrim 1.1.0-alpha, in
+> **This is the `verticals` branch: anYTrim 1.1.0-alpha, in
 > development.** It adds **Custom clips** (shape, crop and resolution per
-> clip, re-rendered on your PC). The released version is **1.0.6** on
-> `main`, and the download buttons below give you 1.0.6. Building this
-> branch with `build.ps1 -Installer` produces
+> clip, re-rendered on your PC). Released versions come from `main`
+> (1.0.7 now), and the download buttons below give you the latest one.
+> Building this branch with `build.ps1 -Installer` produces
 > `anYTrim-Setup-1.1.0-alpha.exe`.
 
 ### Download any video. Cut clips out of it. Lose nothing.
