@@ -14,7 +14,7 @@ identical to the source, in seconds, on any laptop or phone.**
   <img src="https://img.shields.io/badge/⬇%20%20Download%20for%20Windows-ff3d5a?style=for-the-badge&logo=windows&logoColor=white" alt="Download anYTrim for Windows" height="46">
 </a>
 &nbsp;&nbsp;
-<a href="https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.6">
+<a href="https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.7">
   <img src="https://img.shields.io/badge/⬇%20%20Download%20for%20Android-3ddc84?style=for-the-badge&logo=android&logoColor=white" alt="Download anYTrim for Android" height="46">
 </a>
 &nbsp;&nbsp;
@@ -25,7 +25,7 @@ identical to the source, in seconds, on any laptop or phone.**
 | | Download | |
 |---|---|---|
 | 🖥️ **Windows 10 or 11** | **[`anYTrim-Setup-1.0.7.exe`](https://github.com/manmohan-dwivedi/anYTrim/releases/latest)** | 40 MB · setup fetches everything else |
-| 📱 **Android 7 or newer** | **[`app-arm64-v8a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-arm64-v8a-release.apk)** | 54 MB · almost every phone · [32-bit phones](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk) |
+| 📱 **Android 7 or newer** | **[`app-arm64-v8a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.7/app-arm64-v8a-release.apk)** | 54 MB · almost every phone · [32-bit phones](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.7/app-armeabi-v7a-release.apk) |
 
 free forever · no account, no ads, no watermark
 
@@ -191,13 +191,13 @@ Then run `anYTrim.bat`. Needs Python 3.12 or newer.
 
 <div align="center">
 
-### [**Click here to download the Android app**](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-arm64-v8a-release.apk)
+### [**Click here to download the Android app**](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.7/app-arm64-v8a-release.apk)
 
 </div>
 
 **1.** Open that link on your phone. It downloads `app-arm64-v8a-release.apk`
 (54 MB), which fits almost every phone made since 2017. On an old 32-bit
-phone, use [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk) (47 MB) instead.
+phone, use [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.7/app-armeabi-v7a-release.apk) (47 MB) instead.
 
 **2.** Open the file. The first time, Android asks to allow installs from
 your browser: tap **Settings**, turn on **Allow from this source**, and go
@@ -207,7 +207,7 @@ back.
 it from any app.
 
 Needs Android 7 or newer. It is not on Google Play: the
-[Android release](https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.6) here and the anYTrim website are where it is
+[Android release](https://github.com/manmohan-dwivedi/anYTrim/releases/tag/android-v1.0.7) here and the anYTrim website are where it is
 published. Updates install over the top and keep your history.
 
 <details>
@@ -216,7 +216,7 @@ published. Updates install over the top and keep your history.
 <br>
 
 - **"App not compatible"**: your phone is 32-bit. Use
-  [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.6/app-armeabi-v7a-release.apk).
+  [`app-armeabi-v7a-release.apk`](https://github.com/manmohan-dwivedi/anYTrim/releases/download/android-v1.0.7/app-armeabi-v7a-release.apk).
 - **Brazil, Indonesia, Singapore or Thailand**: since 30 September 2026,
   certified phones there can block apps from developers Google has not
   verified. Until anYTrim is registered, Android's advanced flow still
