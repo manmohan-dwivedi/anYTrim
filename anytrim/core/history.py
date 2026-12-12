@@ -132,33 +132,89 @@ class History:
         #: Empty when the last save worked. The history page shows it, so a
         #: failed write is visible rather than discovered at next restart.
         self.save_error = ""
+        #: Set when the file could not be read and was put aside; the
+        #: history page shows it too.
+        self.load_note = ""
+        # Ids removed here, so a merge does not bring them back from disk.
+        self._removed: set[str] = set()
+        # The file as this object last read or wrote it. Anything else means
+        # another process (the CLI, usually) wrote it in the meantime.
+        self._stamp: tuple[int, int] | None = None
         self.load()
 
     # -- io ---------------------------------------------------------------
-    def load(self) -> None:
-        self.entries = []
-        if not self.path.is_file():
-            return
+    def _stamp_now(self) -> tuple[int, int] | None:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return
+            st = self.path.stat()
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_size
+
+    def _read(self) -> list[Entry]:
+        """The entries on disk. Raises OSError when the file cannot be read.
+
+        A file that reads but does not parse is never written over: it may
+        be a hand edit one comma away from fine. It is renamed and kept, and
+        an empty history starts in its place.
+        """
+        if not self.path.is_file():
+            return []
+        text = self.path.read_text(encoding="utf-8")
+        try:
+            raw = json.loads(text)
+            if not isinstance(raw, list):
+                raise ValueError("not a list")
+        except ValueError:                 # JSONDecodeError is one
+            bad = self.path.with_name(
+                f"{self.path.stem}.bad-{time.strftime('%Y%m%d-%H%M%S')}.json")
+            os.replace(self.path, bad)     # OSError -> unreadable, no writes
+            self.load_note = (f"{self.path.name} could not be read, so it was "
+                              f"kept as {bad.name} and a new history started.")
+            return []
         known = {f.name for f in fields(Entry)}
-        for row in raw if isinstance(raw, list) else []:
-            if isinstance(row, dict):
-                self.entries.append(
-                    Entry(**{k: v for k, v in row.items() if k in known})
-                )
+        return [Entry(**{k: v for k, v in row.items() if k in known})
+                for row in raw if isinstance(row, dict)]
+
+    def load(self) -> None:
+        try:
+            self.entries = self._read()
+            self._stamp = self._stamp_now()
+        except OSError as exc:
+            # Locked or unreadable: start empty, and leave _stamp unset so
+            # save() reads the file again before it may write anything.
+            self.entries = []
+            self._stamp = None
+            self.save_error = f"could not read {self.path.name}: {exc}"
+
+    def _merge_from_disk(self) -> None:
+        """Take in entries another process added since we last looked.
+
+        The CLI keeps its own History while the window may be open. Without
+        this, whichever saved last wrote its list over the other's.
+        An entry both sides know keeps this side's copy.
+        """
+        mine = {e.id for e in self.entries}
+        extra = [e for e in self._read()
+                 if e.id not in mine and e.id not in self._removed]
+        if extra:
+            self.entries.extend(extra)
+            self.entries.sort(key=lambda e: e.added_at, reverse=True)
 
     def save(self) -> None:
-        del self.entries[MAX_ENTRIES:]
         tmp = self.path.with_suffix(".tmp")
         try:
+            # shortcut: no file lock, so a write landing between this read
+            # and the replace below is still lost; the window is a few ms.
+            # Add a lock if two writers ever run all the time.
+            if self._stamp_now() != self._stamp:
+                self._merge_from_disk()
+            del self.entries[MAX_ENTRIES:]
             tmp.write_text(
                 json.dumps([asdict(e) for e in self.entries], indent=1),
                 encoding="utf-8",
             )
             os.replace(tmp, self.path)     # atomic on Windows and POSIX
+            self._stamp = self._stamp_now()
             self.save_error = ""
         except OSError as exc:
             # A full disk or a locked file must not crash a download, but
@@ -190,6 +246,7 @@ class History:
     def remove(self, entry_ids: list[str], delete_files: bool = False) -> tuple[int, int]:
         """Drop entries. Returns (entries removed, files deleted)."""
         wanted = set(entry_ids)
+        self._removed |= wanted
         removed = files = 0
         keep: list[Entry] = []
         for e in self.entries:

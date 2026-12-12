@@ -112,6 +112,12 @@ class HistoryPage(QWidget):
         self.sel_lab = faint("")
         bar.addWidget(self.sel_lab)
         lay.addLayout(bar)
+        # A history file that was set aside, or a save that failed.
+        self.note_lab = QLabel("")
+        self.note_lab.setObjectName("StatWarn")
+        self.note_lab.setWordWrap(True)
+        self.note_lab.hide()
+        lay.addWidget(self.note_lab)
         lay.addWidget(Divider())
 
         self.table = QTableWidget()
@@ -168,6 +174,11 @@ class HistoryPage(QWidget):
         # mid-way made group actions feel broken.
         keep_sel = {e.id for e in self._highlighted()}
         keep_tick = self._ticked_ids()
+        h = self.history
+        note = h.load_note or (f"History could not be saved: {h.save_error}"
+                               if h.save_error else "")
+        self.note_lab.setText(note)
+        self.note_lab.setVisible(bool(note))
 
         rows = self.history.filtered(self.search.text(), self.filter.currentData())
         t = self.table

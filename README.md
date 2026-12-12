@@ -37,7 +37,7 @@ free forever · no account, no ads, no watermark
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-on-windows)
 [![Android](https://img.shields.io/badge/Android-7%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#-on-android)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-146%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-150%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -510,7 +510,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe tests\test_core.py
 ```
 
-If that prints **All 111 checks passed**, you're ready. Run the app with
+If that prints **All 115 checks passed**, you're ready. Run the app with
 `anYTrim.bat`.
 
 ### Where things live
@@ -533,7 +533,7 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          146 checks, no network, no media files
+tests/          150 checks, no network, no media files
 ```
 
 ### The two rules
@@ -579,7 +579,7 @@ appears in the documentation.
 .venv\Scripts\python.exe tests\test_windows.py
 ```
 
-**111 core checks** covering timestamps, clip naming and layout,
+**115 core checks** covering timestamps, clip naming and layout,
 selector construction, per-link settings, the history lifecycle, colour
 contrast ratios, finding a JavaScript engine, the settings file and the
 updater. No network, no GUI, no media files — they run in about a second.

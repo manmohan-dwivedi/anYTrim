@@ -225,6 +225,33 @@ check("delete-with-files removes the file", files == 1 and not real.exists())
 removed, files = reloaded.remove([e_part.id], delete_files=True)
 check("delete-with-files removes a .part too", files == 1 and not part.exists())
 
+# The window and the CLI each hold a History on the same file.
+shared = tmp / "shared.json"
+win, cli = History(shared), History(shared)
+w1 = win.add(Entry(url="https://w1", title="From the window"))
+c1 = cli.add(Entry(url="https://c1", title="From the CLI"))
+w2 = win.add(Entry(url="https://w2", title="Window again"))
+check("two writers keep each other's entries",
+      {e.id for e in History(shared).entries} == {w1.id, c1.id, w2.id})
+win.remove([c1.id])
+cli.add(Entry(url="https://c2", title="CLI again"))   # still holds c1
+win.save()
+check("an entry removed in the window is not merged back",
+      c1.id not in {e.id for e in win.entries})
+
+broken = tmp / "broken" / "history.json"
+broken.parent.mkdir()
+broken.write_text('[{"id": "x", "title": "half an edit",', encoding="utf-8")
+rescued = History(broken)
+kept = list(broken.parent.glob("history.bad-*.json"))
+check("an unreadable history is set aside, not emptied",
+      rescued.entries == [] and len(kept) == 1
+      and "half an edit" in kept[0].read_text(encoding="utf-8")
+      and kept[0].name in rescued.load_note)
+rescued.add(Entry(url="https://new", title="After the rescue"))
+check("a new history starts beside the kept one",
+      len(History(broken).entries) == 1 and kept[0].exists())
+
 # --------------------------------------------------------------------------
 section("Theme contrast (WCAG AA body text is 4.5:1)")
 
