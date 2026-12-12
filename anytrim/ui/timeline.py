@@ -55,11 +55,6 @@ class ClipTimeline(QWidget):
         self._resize_for_lanes()
         self.update()
 
-    def set_ranges(self, ranges: list[ClipRange]) -> None:
-        self.ranges = ranges
-        self._resize_for_lanes()
-        self.update()
-
     def set_current(self, index: int) -> None:
         self.current = index
         self.update()
