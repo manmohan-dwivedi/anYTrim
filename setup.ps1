@@ -101,7 +101,7 @@ if ($ffmpeg) {
 # --- 4. shortcuts ---------------------------------------------------------
 if (-not $NoShortcut) {
   $target = Join-Path $root "anYTrim.bat"
-  $icon = Join-Path $root "anytrim\ui\anytrim.ico"
+  $icon = Join-Path $root "anytrim\ui\assets\anytrim.ico"
   $ws = New-Object -ComObject WScript.Shell
   foreach ($dir in @([Environment]::GetFolderPath("Desktop"),
                      (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"))) {
