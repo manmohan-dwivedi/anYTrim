@@ -248,9 +248,10 @@ def keyframes_near(tools: Toolchain, path: str, around: float,
     span = back + forward
     cmd = [
         probe, "-v", "error",
-        "-skip_frame", "nokey",
+        # Packet flags, not `-skip_frame nokey`: the VP9 decoder ignores
+        # that option and reports every frame, so the snap looked exact.
         "-select_streams", "v:0",
-        "-show_entries", "frame=pts_time",
+        "-show_entries", "packet=pts_time,flags",
         "-of", "csv=p=0",
         "-read_intervals", f"{start:.3f}%+{span:.3f}",
         path,
@@ -260,14 +261,19 @@ def keyframes_near(tools: Toolchain, path: str, around: float,
                              timeout=timeout, creationflags=CREATE_NO_WINDOW)
     except (subprocess.TimeoutExpired, OSError):
         return []
+    return parse_keyframe_packets(out.stdout or "")
+
+
+def parse_keyframe_packets(stdout: str) -> list[float]:
+    """Times of the keyframe packets in ffprobe's `pts_time,flags` csv."""
     times: list[float] = []
-    for line in (out.stdout or "").splitlines():
-        tok = line.strip().rstrip(",")
-        if not tok:
+    for line in stdout.splitlines():
+        pts, _, flags = line.strip().partition(",")
+        if "K" not in flags:
             continue
         try:
-            times.append(float(tok))
-        except ValueError:
+            times.append(float(pts))
+        except ValueError:          # pts_time can be N/A
             continue
     return sorted(times)
 

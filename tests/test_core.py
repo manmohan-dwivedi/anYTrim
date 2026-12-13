@@ -178,6 +178,10 @@ check("sections never force keyframes (that would re-encode)",
 cut = C.local_cut_args(Toolchain("yt-dlp", "ffmpeg"), "in.mkv", "out.mkv",
                        10.0, 40.0, 8.0)
 check("local cut is a stream copy", cut[cut.index("-c") + 1] == "copy")
+check("only packets flagged K count as keyframes (VP9 lists every frame)",
+      C.parse_keyframe_packets(
+          "0.000000,K__\n0.067000,___\n5.400000,K__\nN/A,K__\n\n11.2,K_D\n")
+      == [0.0, 5.4, 11.2])
 check("local cut names no encoder",
       not any(x in cut for x in ("libx264", "libx265", "h264_nvenc", "-crf", "-b:v")))
 check("-ss precedes -i (input seek)", cut.index("-ss") < cut.index("-i"))
