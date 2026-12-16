@@ -407,8 +407,10 @@ lossless clips work fine there.
 
 ### Where clips are saved
 
-**Save to** on the Clips page sets the parent folder for this video's clips,
-independent of the Settings default. The Download page has the same control.
+**Save to** on the Clips page sets the parent folder for the clips. It is the
+same folder as **Save to** on the Download page and **Folder** in Settings:
+change it in any of the three and all three follow, and anYTrim remembers it
+the next time it opens.
 
 Each clip gets its own colour and its own **lane** on the timeline. Drag an
 end to move that edge, drag the middle to slide the whole range. Or type
@@ -424,7 +426,7 @@ ranges readable. Untick **On** to skip a clip without deleting it.
 Every clip from one video lands in a folder named after it:
 
 ```
-C:\Users\you\Videos\anYTrim\
+C:\Users\you\Downloads\
 └─ Conference Keynote 2026 clips\
    ├─ Conference Keynote 2026 01 0-12-40_0-14-02.mkv
    └─ Conference Keynote 2026 02 0-31-05_0-32-18.mkv
@@ -723,7 +725,7 @@ own copy, so changing a default never rewrites what is already queued.
 
 | Setting | Notes |
 |---|---|
-| **Folder** | where files land. Defaults to `Videos\anYTrim`. |
+| **Folder** | where files land. Defaults to `Downloads`; whatever you pick here, or in **Save to** on the Download or Clips page, is remembered. |
 | **Filename** | yt-dlp output template. `%(title).120B` truncates to 120 *bytes*, keeping long titles under Windows' path limit. |
 | **Default speed cap** | Mbps, applied to new links only. |
 | **Fragment threads** | parallel fragments within one download. Helps on HLS/live, barely matters on ordinary DASH. |

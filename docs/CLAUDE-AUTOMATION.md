@@ -123,14 +123,14 @@ anytrim clip "D:\video.mkv" --range 1:00:00-1:00:20 --dry-run --json
 {
   "ok": true,
   "dry_run": true,
-  "folder": "C:\\Users\\you\\Videos\\anYTrim\\My Video clips",
+  "folder": "C:\\Users\\you\\Downloads\\My Video clips",
   "clips": [
     {
       "index": 1,
       "start": 3600.0,
       "end": 3620.0,
       "actual_start": 3596.783,
-      "output": "C:\\Users\\you\\Videos\\anYTrim\\My Video clips\\My Video 01 1-00-00_1-00-20.mkv"
+      "output": "C:\\Users\\you\\Downloads\\My Video clips\\My Video 01 1-00-00_1-00-20.mkv"
     }
   ]
 }

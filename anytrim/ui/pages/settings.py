@@ -34,6 +34,7 @@ from ..workers import UpdateCheckWorker, UpdateDownloadWorker
 class SettingsPage(QWidget):
     theme_changed = Signal(str)
     parallel_changed = Signal(int)
+    dest_changed = Signal(str)            # folder -> saved, every page
     # Emitted after the repair script runs, so the window can re-detect and
     # clear its "yt-dlp was not found" banner without a restart.
     tools_changed = Signal()
@@ -100,7 +101,7 @@ class SettingsPage(QWidget):
         g = self._card("Destination")
         self.dir_input = QLineEdit(self.st.download_dir)
         self.dir_input.editingFinished.connect(
-            lambda: self._set("download_dir", self.dir_input.text().strip())
+            lambda: self.dest_changed.emit(self.dir_input.text().strip())
         )
         browse = QPushButton("Browse…")
         browse.setObjectName("Ghost")
@@ -503,8 +504,7 @@ class SettingsPage(QWidget):
             self, "Choose download folder", self.st.download_dir
         )
         if chosen:
-            self.dir_input.setText(chosen)
-            self._set("download_dir", chosen)
+            self.dest_changed.emit(chosen)
 
     def sync_parallel(self, n: int) -> None:
         self.par_combo.blockSignals(True)
