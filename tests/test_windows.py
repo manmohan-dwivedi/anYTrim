@@ -167,6 +167,29 @@ check("a new window shows what is already running",
       list(w2.queue_page.rows), [entry.id])
 
 
+section("One remembered destination folder")
+from anytrim.core.settings import Settings, default_download_dir  # noqa: E402
+check("a fresh install saves to Downloads",
+      default_download_dir(), str(Path.home() / "Downloads"))
+w1.download_page.dest_edit.setText(r"X:\\picked here")
+w1.download_page.dest_edit.editingFinished.emit()
+check("the Download page's Save to is saved",
+      Settings.load().download_dir, r"X:\\picked here")
+check("the Clips page follows", w1.clips_page.dest_edit.text(), r"X:\\picked here")
+check("the clips themselves go there", w1.clips_page.plan.out_dir, r"X:\\picked here")
+check("Settings follows", w1.settings_page.dir_input.text(), r"X:\\picked here")
+check("the other window follows", w2.download_page.dest_edit.text(), r"X:\\picked here")
+w2.clips_page.dest_edit.setText("")
+w2.clips_page.dest_edit.editingFinished.emit()
+check("an emptied box puts the saved folder back, not \"\"",
+      (w2.clips_page.dest_edit.text(), Settings.load().download_dir),
+      (r"X:\\picked here", r"X:\\picked here"))
+w1.settings_page.dest_changed.emit(r"Y:\\from settings")
+check("a new window opens on the remembered folder",
+      mw.MainWindow().download_page.dest_edit.text(), r"Y:\\from settings")
+mw.MainWindow.windows[-1].close()
+
+
 section("A theme change reaches every window")
 w2._set_theme("light")
 check("the other window's header button flips", w1.theme_btn.text(), "Dark")

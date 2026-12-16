@@ -71,6 +71,7 @@ class ProbeDurationWorker(QThread):
 class ClipsPage(QWidget):
     queue_requested = Signal(object)
     go_to_queue = Signal()
+    dest_changed = Signal(str)            # folder -> saved, every page
 
     def __init__(self, tools: Toolchain, st: Settings, history: History,
                  parent: QWidget | None = None):
@@ -543,19 +544,19 @@ class ClipsPage(QWidget):
 
     # ------------------------------------------------------ destination
     def _dest_typed(self) -> None:
-        text = self.dest_edit.text().strip()
-        if text:
-            self.plan.out_dir = text
-            self._sync_footer()
+        self.dest_changed.emit(self.dest_edit.text().strip())
 
     def _pick_dest(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
             self, "Where should the clips go?",
             self.plan.out_dir or self.st.download_dir)
         if chosen:
-            self.dest_edit.setText(chosen)
-            self.plan.out_dir = chosen
-            self._sync_footer()
+            self.dest_changed.emit(chosen)
+
+    def show_dest(self, path: str) -> None:
+        self.dest_edit.setText(path)
+        self.plan.out_dir = path
+        self._sync_footer()
 
     # ------------------------------------------------------ source input
     def refresh_recent(self) -> None:

@@ -22,13 +22,10 @@ CONFIG_PATH = config_dir() / "settings.json"
 def default_download_dir() -> str:
     """Where new downloads land until the user picks somewhere else.
 
-    Videos\anYTrim keeps the app's output together and out of the way of
-    whatever else lives in Videos. Downloads is the fallback for the rare
-    machine without a Videos folder.
+    Downloads is where people look for a downloaded file first, and unlike
+    Videos it is outside Windows' Controlled Folder Access, which blocks
+    unknown apps from writing to the protected folders.
     """
-    videos = Path.home() / "Videos"
-    if videos.is_dir():
-        return str(videos / "anYTrim")
     return str(Path.home() / "Downloads")
 
 

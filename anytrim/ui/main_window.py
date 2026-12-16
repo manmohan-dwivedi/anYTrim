@@ -246,6 +246,8 @@ class MainWindow(QMainWindow):
         self.history_page.reveal_asked.connect(self._reveal)
         self.history_page.open_file_asked.connect(self._open_file)
 
+        for page in (self.download_page, self.clips_page, self.settings_page):
+            page.dest_changed.connect(self._set_destination)
         self.settings_page.theme_changed.connect(self._set_theme)
         self.settings_page.parallel_changed.connect(self._set_parallel)
         self.settings_page.update_found.connect(self._show_update_pill)
@@ -311,6 +313,19 @@ class MainWindow(QMainWindow):
         for w in MainWindow.windows:
             w.queue_page.refresh_header()
             w.settings_page.sync_parallel(n)
+
+    def _set_destination(self, path: str) -> None:
+        """One destination for the whole app, remembered across launches.
+
+        An empty box puts the saved folder back rather than saving "".
+        """
+        if path:
+            self.st.download_dir = path
+            self.st.save()
+        for w in MainWindow.windows:
+            w.download_page.show_dest(self.st.download_dir)
+            w.clips_page.show_dest(self.st.download_dir)
+            w.settings_page.dir_input.setText(self.st.download_dir)
 
     def _set_theme(self, value: str) -> None:
         self.st.theme = value

@@ -52,6 +52,7 @@ class DownloadPage(QWidget):
     queue_requested = Signal(object)      # list[Entry]
     go_to_queue = Signal()
     clip_requested = Signal(object)       # MediaInfo -> Clips page
+    dest_changed = Signal(str)            # folder -> saved, every page
 
     def __init__(self, tools: Toolchain, st: Settings, parent: QWidget | None = None):
         super().__init__(parent)
@@ -109,8 +110,8 @@ class DownloadPage(QWidget):
         return row
 
     def _build_dest_row(self) -> QHBoxLayout:
-        """Where this page's downloads land. Overrides the Settings default
-        for anything queued from here."""
+        """Where downloads land: the remembered folder, shared with the
+        Clips and Settings pages."""
         row = QHBoxLayout()
         row.setSpacing(9)
         row.addWidget(section_label("Save to"))
@@ -128,14 +129,17 @@ class DownloadPage(QWidget):
         return self.dest_edit.text().strip() or self.st.download_dir
 
     def _dest_typed(self) -> None:
-        self._refresh_summary()
+        self.dest_changed.emit(self.dest_edit.text().strip())
 
     def _pick_dest(self) -> None:
         chosen = QFileDialog.getExistingDirectory(
             self, "Where should downloads go?", self.dest_dir())
         if chosen:
-            self.dest_edit.setText(chosen)
-            self._refresh_summary()
+            self.dest_changed.emit(chosen)
+
+    def show_dest(self, path: str) -> None:
+        self.dest_edit.setText(path)
+        self._refresh_summary()
 
     def _build_empty(self) -> QWidget:
         w = QWidget()
