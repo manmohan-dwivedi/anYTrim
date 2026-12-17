@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 
 from ...core import clips as C
 from ...core.clips import MAX_CLIPS, ClipPlan, ClipRange
-from ...core.formats import CODEC_PREFS, QUALITY_PRESETS, FormatChoice
+from ...core.formats import (CODEC_PREFS, QUALITY_PRESETS, FormatChoice,
+                             audio_languages)
 from ...core.history import Entry, History
 from ...core.probe import MediaInfo
 from ...core.settings import Settings
@@ -36,6 +37,7 @@ from ..preview import (
 )
 from ..timeline import ClipTimeline
 from ..widgets import Card, faint, section_label
+from ..workers import retire
 
 COL_NUM, COL_ON, COL_IN, COL_OUT, COL_LEN, COL_REAL = range(6)
 MAX_CLIPS = 20
@@ -177,6 +179,11 @@ class ClipsPage(QWidget):
         for key, label in CODEC_PREFS:
             self.codec.addItem(label, key)
         rr.addWidget(self.codec)
+        # Only shown for a link with more than one audio language (dubs).
+        self.lang = QComboBox()
+        self.lang.setToolTip("Which audio track the clips get")
+        self.lang.setAccessibleName("Audio language")
+        rr.addWidget(self.lang)
         rr.addStretch(1)
         v.addWidget(self.remote_row)
         self.remote_row.hide()
@@ -587,8 +594,16 @@ class ClipsPage(QWidget):
         if path:
             self.load_local(path, Path(path).stem)
 
+    def _drop_workers(self) -> None:
+        """A new source: nothing still running for the old one may land."""
+        for w in (self._dur, self._url_worker, self._kf, *self._frames.values()):
+            retire(w)
+        self._frames.clear()
+        self._pending_create = False
+
     def load_local(self, path: str, title: str) -> None:
         self._stop_player()
+        self._drop_workers()
         self.plan = ClipPlan(title=title, source_path=path,
                              out_dir=self.dest_edit.text().strip()
                              or self.st.download_dir)
@@ -606,6 +621,7 @@ class ClipsPage(QWidget):
 
     def load_remote(self, info: MediaInfo) -> None:
         self._stop_player()
+        self._drop_workers()
         self.plan = ClipPlan(title=info.title, url=info.url,
                              duration=info.duration or 0.0,
                              out_dir=self.dest_edit.text().strip()
@@ -616,6 +632,10 @@ class ClipsPage(QWidget):
             "Downloading only the selected ranges — the rest is never fetched."
         )
         self.remote_row.show()
+        self.lang.clear()
+        for code, name in audio_languages(info.formats):
+            self.lang.addItem(name if name == code else f"{name} ({code})", code)
+        self.lang.setVisible(self.lang.count() > 0)
         self.recent.blockSignals(True)
         self.recent.setCurrentIndex(0)
         self.recent.blockSignals(False)
@@ -1056,6 +1076,7 @@ class ClipsPage(QWidget):
         self.snap_btn.setEnabled(False)
         self.create_btn.setEnabled(False)
         self.note_lab.setText("Looking for keyframes…")
+        retire(self._kf)          # editing a range re-enables Snap mid-scan
         self._kf = KeyframeWorker(self.tools, self.plan.source_path,
                                   [r.start for r in targets])
         self._kf.progress.connect(
@@ -1089,7 +1110,8 @@ class ClipsPage(QWidget):
 
         choice = FormatChoice(mode="both", kind="preset",
                               quality=self.qual.currentData() or "best",
-                              codec=self.codec.currentData() or "any")
+                              codec=self.codec.currentData() or "any",
+                              audio_lang=self.lang.currentData() or "")
         entries: list[Entry] = []
         for i, r in enumerate(active, start=1):
             common = dict(
@@ -1107,6 +1129,9 @@ class ClipsPage(QWidget):
                                      url=self.plan.url, **common))
             else:
                 entries.append(Entry(kind="clip_remote", url=self.plan.url,
+                                     audio_lang=(self.lang.currentData() or ""
+                                                 if self.lang.currentIndex() > 0
+                                                 else ""),
                                      mode="both", choice_kind="preset",
                                      quality=choice.quality, codec=choice.codec,
                                      selector=choice.selector(),

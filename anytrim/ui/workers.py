@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import urllib.request
+import warnings
 
 from PySide6.QtCore import QThread, Signal
 
@@ -11,6 +12,32 @@ from ..core.probe import (
 )
 from ..core import updater
 from ..core.tools import Toolchain
+
+_retired: set[QThread] = set()
+
+
+def retire(worker: QThread | None) -> None:
+    """Let go of a worker the page no longer wants, without crashing.
+
+    A QThread whose last Python reference disappears while it runs takes
+    the whole process down -- measured: the app just exits. Its late result
+    also belongs to whatever the page showed before. So stop listening to
+    it, and hold on to it until it ends by itself.
+    """
+    if worker is None or not worker.isRunning():
+        return
+    for name in ("done", "failed", "loaded", "progress"):
+        signal = getattr(worker, name, None)
+        if signal is None:
+            continue
+        with warnings.catch_warnings():      # nothing connected is fine
+            warnings.simplefilter("ignore")
+            try:
+                signal.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+    _retired.add(worker)
+    worker.finished.connect(lambda w=worker: _retired.discard(w))
 
 
 class ProbeWorker(QThread):

@@ -190,6 +190,81 @@ check("a new window opens on the remembered folder",
 mw.MainWindow.windows[-1].close()
 
 
+section("Choosing the audio language of a dubbed video")
+from anytrim.core.formats import parse_formats  # noqa: E402
+from anytrim.core.probe import MediaInfo  # noqa: E402
+_dub = MediaInfo(url="https://example.invalid/watch?v=dub", video_id="dub",
+                 title="Dubbed", uploader="", duration=60.0, thumbnail="",
+                 formats=parse_formats([
+    {"format_id": "137", "vcodec": "avc1", "acodec": "none", "height": 1080},
+    {"format_id": "251-0", "vcodec": "none", "acodec": "opus", "language": "de",
+     "format_note": "German, medium", "abr": 130},
+    {"format_id": "251-1", "vcodec": "none", "acodec": "opus", "language": "en",
+     "format_note": "English original (default), medium", "abr": 120},
+]))
+dp = w1.download_page
+dp._on_single(_dub)
+check("the language box lists the original first",
+      [dp.lang_combo.itemData(i) for i in range(dp.lang_combo.count())], ["en", "de"])
+check("the audio table starts on the original track",
+      dp.audio_table.selected_format().format_id, "251-1")
+dp.lang_combo.setCurrentIndex(1)
+check("picking German swaps the audio track",
+      dp.audio_table.selected_format().format_id, "251-0")
+_got = []
+dp.queue_requested.connect(_got.extend)
+dp._queue_single()
+check("the queued download carries the German track",
+      _got[0].selector.split("/")[0], "137+251-0")
+check("and says so", "German" in _got[0].spec_label, True)
+check("and is named as a dub", _got[0].audio_lang, "de")
+dp.lang_combo.setCurrentIndex(0)
+dp._queue_single()
+check("the original audio is not marked as a dub", _got[-1].audio_lang, "")
+dp.queue_requested.disconnect(_got.extend)
+dp.lang_combo.setCurrentIndex(1)
+w1._clip_remote(_dub)
+check("Clip instead keeps German", w1.clips_page.lang.currentData(), "de")
+_single = MediaInfo(url="https://example.invalid/x", video_id="x", title="One",
+                    uploader="", duration=60.0, thumbnail="",
+                    formats=parse_formats([
+    {"format_id": "251", "vcodec": "none", "acodec": "opus", "language": "en"}]))
+dp._on_single(_single)
+check("a one-language video shows no language box",
+      dp.lang_combo.isHidden(), True)
+
+
+section("Loading a new source while a worker still runs")
+from PySide6.QtCore import QThread, Signal  # noqa: E402
+
+
+class _SlowUrl(QThread):
+    done = Signal(str)
+    failed = Signal(str)
+
+    def run(self):
+        time.sleep(0.6)
+        self.done.emit("https://stale.invalid/old-video")
+
+
+cp = w1.clips_page
+from anytrim.ui.workers import retire  # noqa: E402
+retire(cp._url_worker)                  # the earlier load may still be resolving
+cp._url_worker = _SlowUrl()
+cp._url_worker.done.connect(cp._on_stream_url)
+cp._url_worker.start()
+cp.load_remote(_dub)                    # replaces the running worker
+import gc  # noqa: E402
+gc.collect()
+_end = time.time() + 1.5
+while time.time() < _end:
+    app.processEvents()
+    time.sleep(0.02)
+check("the app survives replacing a running worker", True, True)
+check("the old video's late preview URL is ignored",
+      cp.preview_source == "https://stale.invalid/old-video", False)
+
+
 section("A theme change reaches every window")
 w2._set_theme("light")
 check("the other window's header button flips", w1.theme_btn.text(), "Dark")

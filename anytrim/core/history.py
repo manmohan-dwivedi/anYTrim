@@ -56,6 +56,8 @@ class Entry:
     selector: str = ""
     sort: str = ""
     spec_label: str = ""
+    audio_lang: str = ""           # a dub's language code; "" = original audio
+    name_suffix: str = ""          # " (2)": same video, other format, same folder
 
     container: str = "mkv"
     audio_format: str = "original"
@@ -226,9 +228,34 @@ class History:
 
     # -- mutation ----------------------------------------------------------
     def add(self, entry: Entry) -> Entry:
+        if entry.kind == "download":
+            entry.name_suffix = self._clash_suffix(entry)
         self.entries.insert(0, entry)
         self.save()
         return entry
+
+    def _clash_suffix(self, entry: Entry) -> str:
+        """Keep a different format of a video already here off its file name.
+
+        yt-dlp names both files alike and skips the second as "already
+        downloaded", so asking for 720p after 1080p used to hand back the
+        1080p file under a 720p label. The same format again still reuses
+        the file it made last time -- that is what Download again wants.
+        """
+        same_place = [e for e in self.entries
+                      if e.kind == "download" and e.url == entry.url
+                      and e.out_dir == entry.out_dir
+                      and e.audio_lang == entry.audio_lang]
+        fmt = (entry.selector, entry.sort, entry.mode, entry.container,
+               entry.audio_format)
+        for e in same_place:
+            if (e.selector, e.sort, e.mode, e.container, e.audio_format) == fmt:
+                return e.name_suffix
+        if not same_place:
+            return ""
+        used = {e.name_suffix for e in same_place}
+        return next(f" ({n})" for n in range(2, len(used) + 3)
+                    if f" ({n})" not in used)
 
     def get(self, entry_id: str) -> Entry | None:
         return next((e for e in self.entries if e.id == entry_id), None)
@@ -248,14 +275,19 @@ class History:
         wanted = set(entry_ids)
         self._removed |= wanted
         removed = files = 0
-        keep: list[Entry] = []
+        keep = [e for e in self.entries if e.id not in wanted]
+        # "Download again" writes to the same path, so two rows can share
+        # one file. Deleting the old row must not take the new one's file.
+        in_use = {os.path.normcase(os.path.abspath(e.filepath))
+                  for e in keep if e.filepath}
         for e in self.entries:
             if e.id not in wanted:
-                keep.append(e)
                 continue
             removed += 1
             if delete_files:
                 for target in (Path(e.filepath) if e.filepath else None, e.part_path):
+                    if target and os.path.normcase(os.path.abspath(target)) in in_use:
+                        continue
                     if target and target.is_file():
                         try:
                             target.unlink()

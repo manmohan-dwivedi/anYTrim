@@ -37,7 +37,7 @@ free forever · no account, no ads, no watermark
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-on-windows)
 [![Android](https://img.shields.io/badge/Android-7%2B-3ddc84?style=flat-square&logo=android&logoColor=white)](#-on-android)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-159%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-186%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -510,7 +510,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe tests\test_core.py
 ```
 
-If that prints **All 116 checks passed**, you're ready. Run the app with
+If that prints **All 132 checks passed**, you're ready. Run the app with
 `anYTrim.bat`.
 
 ### Where things live
@@ -533,7 +533,7 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          159 checks, no network, no media files
+tests/          186 checks, no network, no media files
 ```
 
 ### The two rules
@@ -579,13 +579,14 @@ appears in the documentation.
 .venv\Scripts\python.exe tests\test_windows.py
 ```
 
-**116 core checks** covering timestamps, clip naming and layout,
+**132 core checks** covering timestamps, clip naming and layout,
 selector construction, per-link settings, the history lifecycle, colour
 contrast ratios, finding a JavaScript engine, the settings file and the
 updater. No network, no GUI, no media files — they run in about a second.
 
-**43 window checks** covering the single-instance guard, windows sharing
-one queue and one history, the remembered save folder, theme changes and
+**54 window checks** covering the single-instance guard, windows sharing
+one queue and one history, the remembered save folder, the audio language
+picker, loading a new source while a worker still runs, theme changes and
 found updates reaching every window, closing with a download running, and
 the handover between two real processes. These build actual widgets
 offscreen, so they need PySide6 and take a few seconds.

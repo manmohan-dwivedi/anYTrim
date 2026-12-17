@@ -273,6 +273,7 @@ class MainWindow(QMainWindow):
                 mode=old.mode, choice_kind=old.choice_kind, quality=old.quality,
                 codec=old.codec, video_id=old.video_id, audio_id=old.audio_id,
                 selector=old.selector, sort=old.sort, spec_label=old.spec_label,
+                audio_lang=old.audio_lang,
                 container=old.container, audio_format=old.audio_format,
                 speed_mbps=old.speed_mbps, out_dir=old.out_dir or self.st.download_dir,
             )
@@ -284,6 +285,10 @@ class MainWindow(QMainWindow):
         """Download page -> Clips, fetching only the ranges chosen there."""
         self.clips_page.refresh_recent()
         self.clips_page.load_remote(info)
+        # Keep the audio language picked on the Download page.
+        i = self.clips_page.lang.findData(self.download_page.lang_combo.currentData())
+        if i >= 0:
+            self.clips_page.lang.setCurrentIndex(i)
         self.go(PAGE_CLIPS)
 
     def _clip_local(self, path: str, title: str) -> None:

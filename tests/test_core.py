@@ -32,10 +32,11 @@ from anytrim.core.downloader import (                            # noqa: E402
     DownloadRequest, build_command, limit_rate_bytes,
 )
 from anytrim.core.formats import (                               # noqa: E402
-    FormatChoice, Fmt, audio_formats, build_selector, human_size,
+    FormatChoice, Fmt, audio_formats, audio_languages, build_selector, human_size,
     parse_formats, video_formats,
 )
 from anytrim.core.history import Entry, History                  # noqa: E402
+from anytrim.core.jobs import request_for                       # noqa: E402
 from anytrim.core.settings import Settings                       # noqa: E402
 from anytrim.core.tools import Toolchain                         # noqa: E402
 from anytrim.ui.theme import DARK, LIGHT                         # noqa: E402
@@ -132,6 +133,32 @@ check("117k Opus outranks 129k AAC", auds[0].format_id == "251",
 check("selector falls back after an exact id",
       build_selector("both", vids[0], auds[0]).endswith("bestvideo+bestaudio/best"))
 
+dubbed = parse_formats([
+    {"format_id": "251-0", "vcodec": "none", "acodec": "opus", "language": "de",
+     "format_note": "German, medium"},
+    {"format_id": "251-1", "vcodec": "none", "acodec": "opus", "language": "en-US",
+     "format_note": "English (US) original (default), medium"},
+    {"format_id": "251-2", "vcodec": "none", "acodec": "opus", "language": "hi",
+     "format_note": "Hindi, medium"},
+    {"format_id": "251-3", "vcodec": "none", "acodec": "opus", "language": "x]+bv",
+     "format_note": "Bad, medium"},
+])
+check("a dubbed track is named from its note", dubbed[0].language_name == "German")
+check("a plain note falls back to the code",
+      parse_formats([{"format_id": "1", "vcodec": "none", "acodec": "opus",
+                      "language": "en", "format_note": "medium"}])[0].language_name == "en")
+check("languages list the original first, then by name, and skip bad codes",
+      audio_languages(dubbed)
+      == [("en-US", "English (US) original"), ("de", "German"), ("hi", "Hindi")])
+check("one language is no choice", audio_languages(dubbed[:1]) == [])
+check("a chosen language filters the audio, with a fallback",
+      FormatChoice(quality="720", audio_lang="de").selector()
+      == "bv[height<=?720]+ba[language=de]/bv*[height<=?720]+ba/b[height<=?720]/bv*+ba/b")
+check("audio only in a chosen language",
+      FormatChoice(mode="audio", audio_lang="hi").selector() == "ba[language=hi]/bestaudio/best")
+check("a code that could break out of the filter is ignored",
+      FormatChoice(audio_lang="x]+bv").selector() == "bv*+ba/b")
+
 # --------------------------------------------------------------------------
 section("Per-link settings")
 
@@ -174,6 +201,18 @@ check("sections request a range",
       sect[sect.index("--download-sections") + 1] == "*10.000-25.000")
 check("sections never force keyframes (that would re-encode)",
       "--force-keyframes-at-cuts" not in sect)
+
+dub = build_command(tools, st, DownloadRequest("https://x", "bv+ba", "both",
+                                               name_suffix=" [de]"))
+check("a dub gets its own file name, so it is not skipped as the original",
+      dub[dub.index("-o") + 1].endswith(" [de].%(ext)s"))
+_clip = Entry(kind="clip_remote", url="https://x", title="T", clip_of="T", clip_index=1,
+              clip_start=1.0, clip_end=5.0, out_dir=tempfile.mkdtemp(), audio_lang="hi")
+_cmd = build_command(tools, st, request_for(_clip))
+check("so does a dubbed clip", _cmd[_cmd.index("-o") + 1].endswith(" [hi].%(ext)s"))
+_orig = build_command(tools, st, request_for(Entry(url="https://x", selector="b")))
+check("the original audio keeps the plain name",
+      "[" not in Path(_orig[_orig.index("-o") + 1]).name.replace("[%(id)s]", ""))
 
 cut = C.local_cut_args(Toolchain("yt-dlp", "ffmpeg"), "in.mkv", "out.mkv",
                        10.0, 40.0, 8.0)
@@ -255,6 +294,31 @@ check("an unreadable history is set aside, not emptied",
 rescued.add(Entry(url="https://new", title="After the rescue"))
 check("a new history starts beside the kept one",
       len(History(broken).entries) == 1 and kept[0].exists())
+
+_ch = History(Path(tempfile.mkdtemp()) / "h.json")
+_a = _ch.add(Entry(url="v", selector="137+251", out_dir="D"))
+_b = _ch.add(Entry(url="v", selector="136+251", out_dir="D"))
+_c = _ch.add(Entry(url="v", selector="137+251", out_dir="D"))
+_d = _ch.add(Entry(url="v", selector="135+251", out_dir="D"))
+_e = _ch.add(Entry(url="v", selector="135+251", out_dir="E"))
+check("a different format of a video already here gets its own name",
+      (_a.name_suffix, _b.name_suffix, _d.name_suffix) == ("", " (2)", " (3)"))
+check("the same format again reuses its file (Download again)", _c.name_suffix == "")
+check("another folder is no clash", _e.name_suffix == "")
+_cm = build_command(tools, st, request_for(_b))
+check("the suffix reaches the file name",
+      _cm[_cm.index("-o") + 1].endswith(" (2).%(ext)s"))
+
+_hd = Path(tempfile.mkdtemp())
+_shared = _hd / "same.mkv"
+_shared.write_bytes(b"x")
+_h = History(_hd / "h.json")
+_old = _h.add(Entry(url="u", state="completed", filepath=str(_shared)))
+_new = _h.add(Entry(url="u", state="completed", filepath=str(_shared)))
+_h.remove([_old.id], delete_files=True)
+check("deleting a row keeps a file another row still uses", _shared.is_file())
+_h.remove([_new.id], delete_files=True)
+check("deleting the last row that uses it removes the file", not _shared.exists())
 
 # --------------------------------------------------------------------------
 section("Theme contrast (WCAG AA body text is 4.5:1)")

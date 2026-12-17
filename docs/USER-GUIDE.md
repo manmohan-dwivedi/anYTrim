@@ -188,6 +188,14 @@ Two checkboxes worth knowing:
 - **Show DRC tracks** — off by default. DRC is dynamic-range compressed:
   quieter, extra processing. Rarely what you want.
 
+**Audio language** — a video dubbed into other languages gets a language box
+above the audio table, with the original first. Pick one and the table shows
+only that language's tracks. The box is also on the Clips page next to the
+quality for clips cut from a link, and **Clip instead…** keeps your choice.
+A video with one language shows no box. Every audio table lists each track's
+language. A dub is saved with its language in the name — `… [de].mkv` — so
+it sits beside the original instead of being skipped as already downloaded.
+
 ---
 
 ## 5. Playlists
@@ -558,6 +566,10 @@ row and either:
 - **Edit && download** — re-fetch the video and pick different settings (maybe
   you want 1080p this time instead of 4K).
 
+A different format of a video you already have in that folder is saved as
+`… (2).mkv`, `… (3).mkv` and so on, beside the first. The same format again
+reuses its own file.
+
 ### Deleting
 
 **Delete…** (toolbar, right-click, or the Delete key) always asks, IDM-style:
@@ -573,6 +585,10 @@ greyed out and leaving you no way to ask.
 Partial files count. An interrupted download leaves a `.part` that can be
 gigabytes; deleting only the finished files would have stranded those, so
 **Also delete those files** removes both.
+
+A file another row still points to is kept. **Download again** writes to the
+same path as the original, so deleting the old row never takes the new
+download's file with it.
 
 Works on one row or a whole multi-selection.
 

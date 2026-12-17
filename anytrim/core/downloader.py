@@ -103,6 +103,9 @@ class DownloadRequest:
     # `out_template` replaces the usual filename template outright.
     section: tuple[float, float] | None = None
     out_template: str = ""
+    # Added before the extension, e.g. " [de]": a dubbed copy must not land
+    # on the original's file name, where yt-dlp would skip it as done.
+    name_suffix: str = ""
 
     def resolved_container(self, st: Settings) -> str:
         return self.container if self.container is not None else st.container
@@ -136,6 +139,9 @@ def build_command(tools: Toolchain, st: Settings, req: DownloadRequest) -> list[
     container = req.resolved_container(st)
     audio_format = req.resolved_audio_format(st)
     out_tmpl = req.out_template or str(Path(out_dir) / st.filename_template)
+    head, ext, tail = out_tmpl.rpartition(".%(ext)s")
+    if req.name_suffix and ext:
+        out_tmpl = f"{head}{req.name_suffix.replace('%', '%%')}{ext}{tail}"
 
     cmd: list[str] = [
         tools.ytdlp,

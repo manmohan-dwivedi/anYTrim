@@ -30,7 +30,8 @@ from ..dialogs import FormatPickerDialog
 from ..widgets import (
     Card, SegmentedControl, SpeedSpin, faint, muted, section_label,
 )
-from ..workers import PlaylistWorker, ProbeWorker, RowProbeWorker, ThumbWorker
+from ..workers import (PlaylistWorker, ProbeWorker, RowProbeWorker, ThumbWorker,
+                       retire)
 
 COL_PICK, COL_NUM, COL_TITLE, COL_DUR, COL_MODE, COL_QUAL, COL_CODEC, COL_SPEED = range(8)
 
@@ -232,6 +233,12 @@ class DownloadPage(QWidget):
         ah = QHBoxLayout()
         ah.addWidget(section_label("Audio"))
         ah.addStretch(1)
+        # Only shown for a video with more than one audio language (dubs).
+        self.lang_combo = QComboBox()
+        self.lang_combo.setToolTip("Which audio track to download")
+        self.lang_combo.setAccessibleName("Audio language")
+        self.lang_combo.currentIndexChanged.connect(lambda _: self._fill_tables())
+        ah.addWidget(self.lang_combo)
         self.adrc_chk = QCheckBox("Show DRC tracks")
         self.adrc_chk.setToolTip("Dynamic range compressed — quieter, extra processing.")
         self.adrc_chk.stateChanged.connect(lambda _: self._fill_tables())
@@ -461,12 +468,19 @@ class DownloadPage(QWidget):
         self.counts_lab.setText(f"{v} video streams · {a} audio streams")
 
         self.thumb.clear()
+        retire(self._thumb)
         if info.thumbnail:
             self._thumb = ThumbWorker(info.thumbnail)
             self._thumb.loaded.connect(self._on_thumb)
             self._thumb.start()
 
         self.single_speed.setValue(self.st.speed_limit_mbps)
+        self.lang_combo.blockSignals(True)
+        self.lang_combo.clear()
+        for code, name in fm.audio_languages(info.formats):
+            self.lang_combo.addItem(name if name == code else f"{name} ({code})", code)
+        self.lang_combo.setVisible(self.lang_combo.count() > 0)
+        self.lang_combo.blockSignals(False)
         self._fill_tables()
         self._preset("best")
         if info.is_live:
@@ -491,6 +505,9 @@ class DownloadPage(QWidget):
         vrows = fm.video_formats(self.info.formats,
                                  include_muxed=self.vmux_chk.isChecked())
         arows = fm.audio_formats(self.info.formats)
+        lang = self.lang_combo.currentData()
+        if lang:
+            arows = [f for f in arows if f.language == lang] or arows
         if not self.adrc_chk.isChecked():
             arows = [f for f in arows if not f.is_drc] or arows
         self.video_table.load(vrows)
@@ -522,6 +539,12 @@ class DownloadPage(QWidget):
         a = self.audio_table.selected_format() if mode in ("both", "audio") else None
         return mode, v, a
 
+    def _dub_lang(self, a) -> str:
+        """The audio's language when it is not the original (item 0)."""
+        if not a or self.lang_combo.count() == 0 or a.language == self.lang_combo.itemData(0):
+            return ""
+        return a.language
+
     def _refresh_summary(self) -> None:
         if not self.info:
             return
@@ -532,7 +555,8 @@ class DownloadPage(QWidget):
         if v and mode in ("both", "video"):
             bits.append(f"{v.resolution}{v.fps_label if v.fps else ''} {v.vcodec_label}")
         if a and mode in ("both", "audio"):
-            bits.append(f"{a.acodec_label} {a.audio_bitrate_label}")
+            bits.append(f"{a.acodec_label} {a.audio_bitrate_label}"
+                        + (f" {a.language_name}" if self.lang_combo.count() else ""))
         spec = "  +  ".join(bits) or "nothing selected"
         self.size_lab.setText(
             f"{spec}   ·   {fm.human_size(est) if est else 'size unknown'}"
@@ -551,7 +575,8 @@ class DownloadPage(QWidget):
         if v and mode in ("both", "video"):
             bits.append(f"{v.resolution}{v.fps_label if v.fps else ''} {v.vcodec_label}")
         if a and mode in ("both", "audio"):
-            bits.append(a.acodec_label)
+            bits.append(a.acodec_label
+                        + (f" {a.language_name}" if self.lang_combo.count() else ""))
         entry = Entry(
             url=self.info.url, title=self.info.title, uploader=self.info.uploader,
             duration=self.info.duration, thumbnail=self.info.thumbnail,
@@ -559,6 +584,7 @@ class DownloadPage(QWidget):
             video_id=v.format_id if v else "", audio_id=a.format_id if a else "",
             selector=fm.build_selector(mode, v, a), sort="",
             spec_label=" · ".join(bits),
+            audio_lang=self._dub_lang(a if mode in ("both", "audio") else None),
             container=self.st.container, audio_format=self.st.audio_format,
             speed_mbps=float(self.single_speed.value()),
             out_dir=self.dest_dir(),
@@ -688,6 +714,7 @@ class DownloadPage(QWidget):
         self._say(f"Reading “{it.title[:60]}”…")
         self.exact_btn.setEnabled(False)
         self.clip_row_btn.setEnabled(False)
+        retire(self._rowprobe)
         self._rowprobe = RowProbeWorker(self.tools, row, it.url,
                                         self.st.cookies_from_browser)
         self._rowprobe.done.connect(self._on_row_probed)
