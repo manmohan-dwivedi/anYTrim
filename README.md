@@ -37,7 +37,7 @@ source, in seconds, on any laptop.**
 [![Licence](https://img.shields.io/badge/licence-MIT-5b8cff?style=flat-square)](LICENSE)
 [![Windows](https://img.shields.io/badge/Windows-10%20|%2011-0078d4?style=flat-square&logo=windows&logoColor=white)](#-install-in-three-steps)
 [![Lossless](https://img.shields.io/badge/clips-never%20re--encoded-e3b341?style=flat-square)](#-why-the-clips-are-actually-lossless)
-[![Tests](https://img.shields.io/badge/tests-292%20passing-3ecf8e?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-319%20passing-3ecf8e?style=flat-square)](#tests)
 
 [**Install**](#-install-in-three-steps) · [**How to use**](docs/USER-GUIDE.md) ·
 [**Codec guide**](docs/CODEC-GUIDE.md) · [**Command line**](#-command-line) ·
@@ -474,7 +474,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 .venv\Scripts\python.exe tests\test_core.py
 ```
 
-If that prints **All 174 checks passed**, you're ready. Run the app with
+If that prints **All 190 checks passed**, you're ready. Run the app with
 `anYTrim.bat`.
 
 ### Where things live
@@ -497,7 +497,7 @@ anytrim/
 assets/brand/   generates the logo and the screenshots
 docs/           the guides linked from this page
 installer/      Inno Setup script + the yt-dlp / FFmpeg fetcher
-tests/          292 checks, no network, no media files
+tests/          319 checks, no network, no media files
 ```
 
 ### The two rules
@@ -545,17 +545,18 @@ appears in the documentation.
 .venv\Scripts\python.exe tests\test_windows.py
 ```
 
-**174 core checks** covering timestamps, clip layout and overlap, stream
+**190 core checks** covering timestamps, clip layout and overlap, stream
 ranking, selector construction, per-link settings, the history lifecycle,
 colour contrast ratios, the updater, and custom clips: device profiles,
 output sizes, encoder settings and real renders of generated test
 patterns. No network, no GUI, no media files — they run in a few seconds.
 
-**118 window checks** covering the single-instance guard, windows sharing
+**129 window checks** covering the single-instance guard, windows sharing
 one queue and one history, the handover between two real processes, both
-Clips pages and the custom clip editor, the History table and the remembered
-save folder. These build actual widgets offscreen, so they need PySide6
-and take a few seconds.
+Clips pages and the custom clip editor, the History table, the remembered
+save folder, the audio language picker and loading a new source while a
+worker still runs. These build actual widgets offscreen, so they need
+PySide6 and take a few seconds.
 
 ### Code of conduct
 

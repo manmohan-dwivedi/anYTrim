@@ -150,7 +150,8 @@ class FormatTable(QTableWidget):
     picked = Signal(object)  # Fmt | None
 
     VIDEO_COLS = ["Resolution", "FPS", "Codec", "Bitrate", "Size", "Range", "Ext", "ID"]
-    AUDIO_COLS = ["Codec", "Bitrate", "Sample rate", "Channels", "Size", "Ext", "ID"]
+    AUDIO_COLS = ["Codec", "Language", "Bitrate", "Sample rate", "Channels", "Size",
+                  "Ext", "ID"]
 
     def __init__(self, kind: str, parent: QWidget | None = None):
         super().__init__(parent)
@@ -189,7 +190,7 @@ class FormatTable(QTableWidget):
                  f.size_label, (f.dynamic_range or "SDR"), f.ext, f.format_id]
                 if self.kind == "video" else
                 [f.acodec_label + (" · DRC" if f.is_drc else ""),
-                 f.audio_bitrate_label, f.samplerate_label, f.channels_label,
+                 f.language_name or "—", f.audio_bitrate_label, f.samplerate_label, f.channels_label,
                  f.size_label, f.ext, f.format_id]
             )
             for c, text in enumerate(cells):

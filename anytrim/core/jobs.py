@@ -78,6 +78,8 @@ def request_for(entry: Entry) -> DownloadRequest:
         container=entry.container,
         audio_format=entry.audio_format,
         out_dir=entry.out_dir,
+        name_suffix=(f" [{entry.audio_lang}]" if entry.audio_lang else "")
+        + entry.name_suffix,
     )
     if entry.kind == "clip_remote":
         folder, stem = clip_paths(entry)

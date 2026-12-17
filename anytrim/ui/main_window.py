@@ -355,6 +355,10 @@ class MainWindow(QMainWindow):
         """Download page -> Clips, fetching only the ranges chosen there."""
         self._show_clip_page(self.clips_page)
         self.clips_page.load_remote(info)
+        # Keep the audio language picked on the Download page.
+        i = self.clips_page.lang.findData(self.download_page.lang_combo.currentData())
+        if i >= 0:
+            self.clips_page.lang.setCurrentIndex(i)
         self.go(PAGE_CLIPS)
 
     def _vertical_remote(self, info) -> None:

@@ -8,6 +8,7 @@ typed rows with display-ready fields, and builds the `-f` selector string.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -151,6 +152,24 @@ class Fmt:
         return bool(dr) and dr != "SDR"
 
     @property
+    def language_name(self) -> str:
+        """"German", "English (US) original" -- or the bare code.
+
+        YouTube puts the track's language first in the note of a dubbed
+        video ("German, medium"); a single-language video's note is only
+        the quality ("medium"), so the code is all there is.
+        """
+        for part in (self.note or "").split(","):
+            part = part.replace("(default)", "").strip()
+            if part and part.lower() not in _QUALITY_WORDS:
+                return part
+        return self.language
+
+    @property
+    def is_original_language(self) -> bool:
+        return "original" in (self.note or "").lower()
+
+    @property
     def is_drc(self) -> bool:
         """YouTube's dynamic-range-compressed audio. Quieter, extra processing."""
         return "DRC" in (self.note or "").upper()
@@ -204,6 +223,33 @@ class Fmt:
             self.effective_abr,
             self.proto_rank,
         )
+
+
+_QUALITY_WORDS = {"ultralow", "low", "medium", "high", "drc"}
+
+# A language code goes into a yt-dlp selector, so anything that could end
+# the [language=...] filter early is refused rather than escaped.
+_LANG_CODE = re.compile(r"[A-Za-z0-9-]{1,20}")
+
+
+def audio_languages(fmts: list[Fmt]) -> list[tuple[str, str]]:
+    """(code, name) for each audio language, original first.
+
+    Empty unless there are at least two: one language is no choice.
+    """
+    names: dict[str, str] = {}
+    original = ""
+    for f in fmts:
+        if f.kind != "audio" or not _LANG_CODE.fullmatch(f.language or ""):
+            continue
+        names.setdefault(f.language, f.language_name)
+        if f.is_original_language and not original:
+            original = f.language
+            names[f.language] = f.language_name
+    if len(names) < 2:
+        return []
+    return sorted(names.items(),
+                  key=lambda kv: (kv[0] != original, kv[1].lower()))
 
 
 def _as_int(v: Any) -> int | None:
@@ -368,6 +414,7 @@ class FormatChoice:
     kind: str = "preset"            # preset | exact
     quality: str = "best"           # key from QUALITY_PRESETS
     codec: str = "any"              # key from CODEC_PREFS
+    audio_lang: str = ""            # language code; "" = the original
     video_id: str = ""              # kind == "exact"
     audio_id: str = ""
     label: str = ""                 # human summary for the queue/history
@@ -389,18 +436,27 @@ class FormatChoice:
             )
 
         h = self.max_height
+        # A video with no track in the asked language still downloads,
+        # with its original audio, instead of failing. The language pick
+        # uses `bv`, not `bv*`: a pre-merged stream (YouTube's 360p "18")
+        # already has the original audio, and yt-dlp then drops the dub.
+        lang = (f"[language={self.audio_lang}]"
+                if _LANG_CODE.fullmatch(self.audio_lang) else "")
         if self.mode == "audio":
-            return "bestaudio/best"
+            return f"ba{lang}/bestaudio/best" if lang else "bestaudio/best"
 
         if not h:
-            return "bv*/b" if self.mode == "video" else "bv*+ba/b"
+            if self.mode == "video":
+                return "bv*/b"
+            return f"bv+ba{lang}/bv*+ba/b" if lang else "bv*+ba/b"
         # The `?` in height<=? makes the filter skip formats with no known
         # height rather than rejecting them outright; the plain fallbacks
         # after the slashes keep a capped request from failing entirely.
         cap = f"[height<=?{h}]"
         if self.mode == "video":
             return f"bv*{cap}/b{cap}/bv*/b"
-        return f"bv*{cap}+ba/b{cap}/bv*+ba/b"
+        pick = f"bv{cap}+ba{lang}/" if lang else ""
+        return f"{pick}bv*{cap}+ba/b{cap}/bv*+ba/b"
 
     def sort(self) -> str:
         """The -S string. Empty for exact picks (ids already decide it)."""
@@ -424,10 +480,12 @@ class FormatChoice:
             return f"format {'+'.join(bits)}" if bits else fallback
         qlabel = next((l for k, l, _ in QUALITY_PRESETS if k == self.quality), "Best")
         if self.mode == "audio":
-            return "Audio only"
+            return "Audio only" + (f" · {self.audio_lang}" if self.audio_lang else "")
         clabel = "" if self.codec == "any" else \
             next((l.split(" ")[0] for k, l in CODEC_PREFS if k == self.codec), "")
         tail = " · video only" if self.mode == "video" else ""
+        if self.audio_lang and self.mode != "video":
+            tail += f" · {self.audio_lang} audio"
         return f"{qlabel}{(' · ' + clabel) if clabel else ''}{tail}"
 
     def copy(self) -> "FormatChoice":
