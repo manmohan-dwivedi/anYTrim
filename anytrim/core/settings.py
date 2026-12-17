@@ -96,9 +96,3 @@ class Settings:
             # into "it keeps forgetting my settings" with nothing to go on.
             print(f"[settings] could not save: {exc}", file=sys.stderr)
             tmp.unlink(missing_ok=True)
-
-    # yt-dlp's --limit-rate wants bytes per second. 1 Mbps = 1e6 bits = 125000 B.
-    def limit_rate_arg(self) -> str | None:
-        if self.speed_limit_mbps and self.speed_limit_mbps > 0:
-            return f"{int(self.speed_limit_mbps * 125_000)}"
-        return None

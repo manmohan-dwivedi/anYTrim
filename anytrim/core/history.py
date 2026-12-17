@@ -97,10 +97,6 @@ class Entry:
         return self.kind in ("clip_remote", "clip_local")
 
     @property
-    def clip_length(self) -> float:
-        return max(0.0, self.clip_end - self.clip_start)
-
-    @property
     def display_state(self) -> str:
         if self.is_missing:
             return "missing"

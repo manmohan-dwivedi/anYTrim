@@ -40,8 +40,6 @@ try:
 except ImportError:                          # PySide6-Addons not installed
     AUDIO_AVAILABLE = False
 
-_audio_cache: dict[str, bool] = {}
-
 
 def _scale_pad(w: int, h: int) -> str:
     return (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
@@ -59,17 +57,6 @@ def _probe(tools: Toolchain, source: str, args: list[str]) -> str:
         return (r.stdout or "").strip()
     except Exception:                        # noqa: BLE001
         return ""
-
-
-def has_audio(tools: Toolchain, source: str) -> bool:
-    """Whether the source carries an audio stream worth opening a sink for."""
-    if source in _audio_cache:
-        return _audio_cache[source]
-    out = _probe(tools, source, ["-select_streams", "a:0", "-show_entries",
-                                 "stream=codec_type", "-of", "csv=p=0"])
-    found = "audio" in out
-    _audio_cache[source] = found
-    return found
 
 
 # --------------------------------------------------------------------------
@@ -194,11 +181,6 @@ class _PcmDevice(QIODevice):
 
     def writeData(self, _data) -> int:       # noqa: N802
         return 0
-
-    @property
-    def drained(self) -> bool:
-        with self._lock:
-            return self._eof and not self._buf
 
 
 class AudioTrack(QObject):
