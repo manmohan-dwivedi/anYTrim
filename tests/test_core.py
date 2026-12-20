@@ -450,6 +450,35 @@ check("an ordinary yt-dlp error is passed straight through",
 
 
 
+section("Updating the bundled yt-dlp")
+
+# Only the copy beside the app is anYTrim's to replace; one from winget or
+# pip belongs to that package manager.
+_saved_app_dir = _tools._app_dir
+_here = Path(sys.executable).parent
+_tools._app_dir = lambda: _here
+try:
+    check("a yt-dlp beside the app is ours to update",
+          _tools.owns_ytdlp(Toolchain(sys.executable, None)))
+    check("one elsewhere is not",
+          not _tools.owns_ytdlp(Toolchain(__file__, None)))
+    check("no yt-dlp at all is not", not _tools.owns_ytdlp(Toolchain(None, None)))
+
+    def _update_refused(tc) -> str:
+        try:
+            _tools.update_ytdlp(tc, timeout=30)
+        except _tools.YtDlpUpdateError as exc:
+            return str(exc)
+        return ""
+    check("a copy from a package manager is never touched",
+          "winget upgrade" in _update_refused(Toolchain(__file__, None)))
+    # Stands in for a yt-dlp whose -U fails: python itself rejects -U.
+    check("a failed self-update is reported, not swallowed",
+          "could not update" in _update_refused(Toolchain(sys.executable, None)))
+finally:
+    _tools._app_dir = _saved_app_dir
+
+
 section("Settings file")
 
 # `load` answers an unparseable file with defaults and says nothing, so a

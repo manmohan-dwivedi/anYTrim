@@ -427,6 +427,12 @@ class DownloadPage(QWidget):
         if not self.tools.ok:
             self._say("yt-dlp was not found on this system.", "err")
             return
+        # Enter in the link box still fires while the button is greyed out.
+        # Starting a second fetch would drop the only reference to the one
+        # still running, and a QThread collected mid-run kills the process.
+        if any(w is not None and w.isRunning()
+               for w in (self._probe, self._plist)):
+            return
 
         self.fetch_btn.setEnabled(False)
         self.fetch_btn.setText("Fetching…")

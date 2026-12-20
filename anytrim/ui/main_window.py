@@ -103,6 +103,7 @@ class MainWindow(QMainWindow):
             if self.st.check_updates:
                 QTimer.singleShot(
                     2500, lambda: self.settings_page.check_for_update(quiet=True))
+                QTimer.singleShot(4000, self.settings_page.update_ytdlp)
         self._refresh_nav()
 
         self._check_tools()

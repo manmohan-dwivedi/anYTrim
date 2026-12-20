@@ -25,11 +25,16 @@
   Strategy, in order:
 
     1. Already present (beside the app, on PATH, or installed by winget)?
-       Leave it alone. Nothing is downloaded twice.
+       Leave it alone; nothing is downloaded twice. yt-dlp is the
+       exception: it is updated in place, because YouTube stops working
+       with a yt-dlp a few weeks old. The copy beside the app updates
+       itself (yt-dlp -U); a winget copy is upgraded through winget.
     2. Download the official build straight from its publisher into the
        application folder. anYTrim looks beside its own .exe first, so this
-       needs no PATH entry and no administrator rights.
-    3. If that fails, fall back to winget.
+       needs no PATH entry and no administrator rights. Every download is
+       checked against the SHA-256 the publisher lists beside it; a file
+       whose checksum is missing or wrong is deleted and never installed.
+    3. If that fails, fall back to winget, which checks its own hashes.
 
   Binaries are fetched from the upstream projects rather than bundled into
   the installer. That keeps the download small, keeps yt-dlp current (it
@@ -122,6 +127,54 @@ function Get-File([string]$url, [string]$outFile) {
     }
 }
 
+# The SHA-256 a publisher lists for one file, from its checksum file.
+# Handles both shapes in use: sha256sum lines ("<hash>  <name>", yt-dlp and
+# BtbN) and a file holding a single hash (Deno writes Get-FileHash output,
+# gyan.dev a bare hash). Returns $null when no hash can be pinned to the
+# file, which the caller treats as "do not install".
+function Get-PublishedSha256([string]$sumsUrl, [string]$fileName) {
+    $sums = Join-Path $env:TEMP ("anytrim-sums-{0}.txt" -f $PID)
+    try {
+        if (-not (Get-File $sumsUrl $sums)) { return $null }
+        $text = Get-Content -LiteralPath $sums -Raw
+    } finally {
+        Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($line in ($text -split "`r?`n")) {
+        if ($line -match '^\s*([0-9A-Fa-f]{64})\s+\*?(.+?)\s*$' -and
+            $Matches[2] -eq $fileName) {
+            return $Matches[1].ToUpperInvariant()
+        }
+    }
+    $all = @([regex]::Matches($text, '\b[0-9A-Fa-f]{64}\b') |
+             ForEach-Object { $_.Value.ToUpperInvariant() } | Select-Object -Unique)
+    if ($all.Count -eq 1) { return $all[0] }
+    return $null
+}
+
+# Download $url to $outFile and keep it only if its SHA-256 matches the one
+# published at $sumsUrl. The checksum is fetched first, so a failure there
+# costs nothing; a mismatch deletes the download.
+function Get-VerifiedFile([string]$url, [string]$sumsUrl, [string]$fileName,
+                          [string]$outFile) {
+    $expected = Get-PublishedSha256 $sumsUrl $fileName
+    if (-not $expected) {
+        Say "    no published checksum for $fileName at $sumsUrl - not installing it" 'DarkYellow'
+        return $false
+    }
+    if (-not (Get-File $url $outFile)) { return $false }
+    $actual = (Get-FileHash -LiteralPath $outFile -Algorithm SHA256).Hash
+    if ($actual -ne $expected) {
+        Say "    checksum mismatch for $fileName - discarded" 'DarkYellow'
+        Say "      expected $expected" 'DarkYellow'
+        Say "      got      $actual" 'DarkYellow'
+        Remove-Item -LiteralPath $outFile -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+    Say "    checksum ok ($fileName)" 'DarkGray'
+    return $true
+}
+
 function Install-ViaWinget([string]$id, [string]$name) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $false }
     Say "    trying winget ($id)..." 'DarkGray'
@@ -136,19 +189,50 @@ function Install-ViaWinget([string]$id, [string]$name) {
 # ---------------------------------------------------------------------------
 # yt-dlp — a single self-contained .exe, so this is just a file copy.
 # ---------------------------------------------------------------------------
+# A yt-dlp that is present but old fails on YouTube within weeks, so
+# "present" is not enough. Only the copy beside the app is ours to replace;
+# yt-dlp -U fetches the newest stable release and checks it against
+# SHA2-256SUMS itself. A winget copy goes through winget. Anything else
+# (pip, scoop) belongs to its own manager and is left alone.
+function Update-YtDlp([string]$exe) {
+    $dir = [IO.Path]::GetFullPath((Split-Path -Parent $exe)).TrimEnd('\')
+    if ($dir -ieq [IO.Path]::GetFullPath($Dest).TrimEnd('\')) {
+        Say "  yt-dlp    present, checking for a newer release..." 'Yellow'
+        $out = (& $exe -U 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -eq 0) {
+            Say "  yt-dlp    up to date  ($exe)" 'Green'
+        } else {
+            Say "    yt-dlp -U failed: $out" 'DarkYellow'
+            Say "  yt-dlp    present but could not be updated  ($exe)" 'Yellow'
+        }
+    } elseif ($exe -like '*\Microsoft\WinGet\*' -and
+              (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Say "  yt-dlp    present via winget, upgrading if needed..." 'Yellow'
+        try {
+            winget upgrade --id yt-dlp.yt-dlp --source winget --exact `
+                --accept-package-agreements --accept-source-agreements `
+                --disable-interactivity --silent | Out-Null
+        } catch { }
+        Say "  yt-dlp    checked  ($exe)" 'Green'
+    } else {
+        Say "  yt-dlp    already present  ($exe) - update it with the tool that installed it" 'Green'
+    }
+}
+
 function Install-YtDlp {
     $existing = Find-Tool 'yt-dlp'
     if ($existing -and -not $Force) {
-        Say "  yt-dlp    already present  ($existing)" 'Green'
+        Update-YtDlp $existing
         return $true
     }
 
     Say "  yt-dlp    downloading latest release..." 'Yellow'
     $target = Join-Path $Dest 'yt-dlp.exe'
     $tmp = Join-Path $env:TEMP ("yt-dlp-{0}.exe" -f $PID)
-    $url = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
+    $base = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
 
-    if ((Get-File $url $tmp) -and (Get-Item -LiteralPath $tmp).Length -gt 1MB) {
+    if ((Get-VerifiedFile "$base/yt-dlp.exe" "$base/SHA2-256SUMS" 'yt-dlp.exe' $tmp) -and
+        (Get-Item -LiteralPath $tmp).Length -gt 1MB) {
         Move-Item -LiteralPath $tmp -Destination $target -Force
         Say "  yt-dlp    installed  ($target)" 'Green'
         return $true
@@ -183,19 +267,27 @@ function Install-FFmpeg {
     # long to leave an installer sitting on one status message. GitHub's
     # release CDN is consistently quick, so it leads and gyan.dev backs it
     # up. Each attempt gets its own timeout, so a stalled mirror falls
-    # through to the next instead of hanging setup.
+    # through to the next instead of hanging setup. Each publisher lists
+    # SHA-256 sums beside its builds, and a zip is only unpacked once its
+    # sum matches.
+    $btbn = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest'
+    $gyan = 'https://www.gyan.dev/ffmpeg/builds'
     $sources = @(
-        'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
-        'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+        @{ Url = "$btbn/ffmpeg-master-latest-win64-gpl.zip"
+           Sums = "$btbn/checksums.sha256"
+           Name = 'ffmpeg-master-latest-win64-gpl.zip' },
+        @{ Url = "$gyan/ffmpeg-release-essentials.zip"
+           Sums = "$gyan/ffmpeg-release-essentials.zip.sha256"
+           Name = 'ffmpeg-release-essentials.zip' }
     )
 
     $work = Join-Path $env:TEMP ("anytrim-ffmpeg-{0}" -f $PID)
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $zip = Join-Path $work 'ffmpeg.zip'
 
-    foreach ($url in $sources) {
-        Say "  ffmpeg    downloading from $(([uri]$url).Host) - the big one, ~1 min..." 'Yellow'
-        if (-not (Get-File $url $zip)) { continue }
+    foreach ($src in $sources) {
+        Say "  ffmpeg    downloading from $(([uri]$src.Url).Host) - the big one, ~1 min..." 'Yellow'
+        if (-not (Get-VerifiedFile $src.Url $src.Sums $src.Name $zip)) { continue }
 
         try {
             Expand-Archive -LiteralPath $zip -DestinationPath $work -Force
@@ -256,9 +348,10 @@ function Install-Deno {
     $work = Join-Path $env:TEMP ("anytrim-deno-{0}" -f $PID)
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $zip = Join-Path $work 'deno.zip'
-    $url = 'https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip'
+    $base = 'https://github.com/denoland/deno/releases/latest/download'
+    $name = 'deno-x86_64-pc-windows-msvc.zip'
 
-    if (Get-File $url $zip) {
+    if (Get-VerifiedFile "$base/$name" "$base/$name.sha256sum" $name $zip) {
         try {
             Expand-Archive -LiteralPath $zip -DestinationPath $work -Force
             $hit = Get-ChildItem $work -Recurse -Filter 'deno.exe' `

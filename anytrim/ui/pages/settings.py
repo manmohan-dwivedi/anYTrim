@@ -24,9 +24,9 @@ from ...core import updater
 from ...core.formats import human_size
 from ...core.history import HISTORY_PATH
 from ...core.settings import CONFIG_PATH, Settings
-from ...core.tools import Toolchain, app_dir, installer_script
+from ...core.tools import Toolchain, app_dir, installer_script, owns_ytdlp
 from ..widgets import Card, SpeedSpin, faint, section_label
-from ..workers import UpdateCheckWorker, UpdateDownloadWorker
+from ..workers import UpdateCheckWorker, UpdateDownloadWorker, YtDlpUpdateWorker
 
 
 class SettingsPage(QWidget):
@@ -51,6 +51,7 @@ class SettingsPage(QWidget):
         self._release: updater.Release | None = None
         self._check_worker: UpdateCheckWorker | None = None
         self._download_worker: UpdateDownloadWorker | None = None
+        self._ytdlp_worker: YtDlpUpdateWorker | None = None
         self._quiet = False
 
         wrap = QVBoxLayout(self)
@@ -239,7 +240,8 @@ class SettingsPage(QWidget):
             v.addWidget(lab)
             self.tool_labels.append(lab)
         self._refresh_tool_labels()
-        v.addWidget(faint("Update yt-dlp with:  winget upgrade yt-dlp.yt-dlp"))
+        v.addWidget(faint(
+            "Repair also updates yt-dlp, which YouTube needs kept current."))
 
         # Self-repair. The installer runs this same script; having it here
         # too means a failed or offline install is recoverable without
@@ -309,6 +311,22 @@ class SettingsPage(QWidget):
                 f"Still missing: {missing}. See the log in %TEMP%"
                 "\\anYTrim-tools-install.log")
 
+    def update_ytdlp(self) -> None:
+        """Bring the bundled yt-dlp up to date in the background.
+
+        The start-up companion to the app's own update check: YouTube
+        breaks old yt-dlp releases within weeks, and a copy anYTrim put
+        beside itself has nobody else to update it. Silent on success and
+        on failure (being offline is normal); a copy from winget or pip is
+        left to its own package manager.
+        """
+        if not owns_ytdlp(self.tools):
+            return
+        if self._ytdlp_worker and self._ytdlp_worker.isRunning():
+            return
+        self._ytdlp_worker = YtDlpUpdateWorker(self.tools)
+        self._ytdlp_worker.start()
+
     def _support(self) -> None:
         """Links out: donate, source, issues, and what anYTrim is built on."""
         c = Card()
@@ -333,7 +351,7 @@ class SettingsPage(QWidget):
         self.update_status.setOpenExternalLinks(True)
         urow.addWidget(self.update_status, 1)
         v.addLayout(urow)
-        auto = QCheckBox("Check for updates when anYTrim starts")
+        auto = QCheckBox("Check for updates to anYTrim and yt-dlp when anYTrim starts")
         auto.setChecked(bool(self.st.check_updates))
         auto.toggled.connect(lambda on: self._set("check_updates", bool(on)))
         v.addWidget(auto)
