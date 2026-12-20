@@ -219,6 +219,57 @@ class Toolchain:
             return "unknown"
 
 
+def owns_ytdlp(tools: Toolchain) -> bool:
+    """True when yt-dlp is the copy anYTrim installed beside itself.
+
+    Only that copy is anYTrim's to update. One from winget, pip or scoop
+    belongs to that package manager, and replacing it underneath would
+    leave the manager's records wrong.
+    """
+    if not tools.ytdlp:
+        return False
+    try:
+        return Path(tools.ytdlp).resolve().parent == _app_dir().resolve()
+    except OSError:
+        return False
+
+
+class YtDlpUpdateError(Exception):
+    """Why yt-dlp could not be updated, worded for the person reading it."""
+
+
+def update_ytdlp(tools: Toolchain, timeout: int = 300) -> str:
+    """Bring the bundled yt-dlp up to date; return its version afterwards.
+
+    YouTube changes often enough that a copy a few weeks old stops working,
+    so a bundled yt-dlp that never moves is a slow-motion breakage. This
+    runs yt-dlp's own updater (``-U``), which fetches the newest stable
+    release from GitHub and checks it against the SHA-256 sums published
+    beside it before swapping the file. On Windows it renames the running
+    exe aside first, so downloads already in progress are not disturbed.
+
+    Raises YtDlpUpdateError when the copy is not ours or the update failed.
+    """
+    if not owns_ytdlp(tools):
+        raise YtDlpUpdateError(
+            "yt-dlp was installed by something other than anYTrim, so "
+            "update it the same way (for winget: winget upgrade yt-dlp.yt-dlp).")
+    try:
+        out = subprocess.run(
+            [tools.ytdlp, "-U"], capture_output=True, text=True,
+            timeout=timeout, creationflags=CREATE_NO_WINDOW,
+        )
+    except subprocess.TimeoutExpired:
+        raise YtDlpUpdateError("The yt-dlp update timed out.") from None
+    except OSError as exc:
+        raise YtDlpUpdateError(f"yt-dlp could not be started ({exc}).") from None
+    if out.returncode != 0:
+        tail = (out.stderr or out.stdout).strip().splitlines()[-1:] or [""]
+        raise YtDlpUpdateError(
+            f"yt-dlp could not update itself: {tail[0] or f'exit code {out.returncode}'}")
+    return tools.version()
+
+
 def detect() -> Toolchain:
     return Toolchain(ytdlp=find_ytdlp(), ffmpeg=find_ffmpeg(),
                      jsruntime=find_jsruntime())

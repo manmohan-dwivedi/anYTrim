@@ -124,8 +124,9 @@ Honest gaps, roughly in order of how often they would matter.
   per-frame scrubbing.
 - **Playlist rows are not probed in the background.** They could be, between
   user actions, to fill in exact formats without you asking.
-- **No automatic yt-dlp updater.** It tells you to run winget; it will not
-  do it for you while you are working.
+- **yt-dlp from winget, pip or scoop is not updated automatically.** anYTrim
+  updates only the copy it installed beside itself; one from a package
+  manager stays with that manager (`winget upgrade yt-dlp.yt-dlp`).
 
 ---
 
@@ -134,7 +135,7 @@ Honest gaps, roughly in order of how often they would matter.
 | Symptom | Actually |
 |---|---|
 | Clip starts earlier than asked | Keyframe snapping. Working as designed; see above. |
-| "Requested format is not available" | yt-dlp is stale. `winget upgrade yt-dlp.yt-dlp`. |
+| "Requested format is not available" | yt-dlp is stale. **Settings → Toolchain → Re-check / repair tools** updates it. |
 | Download slows right after resuming | YouTube throttles resumed range requests. yt-dlp reconnects. |
 | 4K file will not scrub in Premiere | Long-GOP AV1. Use proxies or a mezzanine. |
 | mp4 output fails where mkv works | mp4 cannot hold Opus reliably. Use mkv or pick an AAC track. |
@@ -145,13 +146,19 @@ Honest gaps, roughly in order of how often they would matter.
 
 ## Security and privacy notes
 
-- anYTrim's one network request of its own is the update check: a single
-  HTTPS request to api.github.com at start-up, carrying a User-Agent of
+- anYTrim's network requests of its own are the update checks at start-up:
+  one HTTPS request to api.github.com carrying a User-Agent of
   `anYTrim/<version>` and nothing else — no identifier, no settings,
-  nothing about your downloads. Untick **Settings → About & support →
-  Check for updates when anYTrim starts** and anYTrim makes no request of
-  its own until you press **Check for updates**. Everything else goes
-  through yt-dlp and ffmpeg.
+  nothing about your downloads — and `yt-dlp -U` on the copy of yt-dlp
+  anYTrim installed, which asks GitHub for yt-dlp's latest release and
+  checks it against its published SHA-256 sums. Untick **Settings → About &
+  support → Check for updates to anYTrim and yt-dlp when anYTrim starts**
+  and anYTrim makes no request of its own until you press a button.
+  Everything else goes through yt-dlp and ffmpeg.
+- `install-tools.ps1` checks every file it downloads (yt-dlp, FFmpeg,
+  Deno) against the SHA-256 its publisher lists beside it. A file whose
+  checksum is missing or does not match is deleted, never installed; the
+  script then tries the next source, and winget, which checks its own.
 - An update is downloaded only when you choose to install it, and its
   installer is run only if its SHA-256 matches the checksum published with
   the release. A mismatch is deleted, not run.

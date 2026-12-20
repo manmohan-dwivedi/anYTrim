@@ -11,7 +11,7 @@ from ..core.probe import (
     MediaInfo, ProbeError, probe, probe_playlist,
 )
 from ..core import updater
-from ..core.tools import Toolchain
+from ..core.tools import Toolchain, YtDlpUpdateError, update_ytdlp
 
 _retired: set[QThread] = set()
 
@@ -155,3 +155,22 @@ class UpdateDownloadWorker(QThread):
             self.failed.emit(str(exc))
         except Exception as exc:                        # noqa: BLE001
             self.failed.emit(f"The update could not be downloaded ({exc}).")
+
+
+class YtDlpUpdateWorker(QThread):
+    """Run the bundled yt-dlp's own updater off the UI thread."""
+
+    done = Signal(str)           # version now installed
+    failed = Signal(str)
+
+    def __init__(self, tools: Toolchain):
+        super().__init__()
+        self.tools = tools
+
+    def run(self) -> None:
+        try:
+            self.done.emit(update_ytdlp(self.tools))
+        except YtDlpUpdateError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:                        # noqa: BLE001
+            self.failed.emit(f"yt-dlp could not be updated ({exc}).")

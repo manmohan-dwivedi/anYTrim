@@ -141,13 +141,16 @@ Needs Python 3.12 or newer.
 ### Keeping yt-dlp current
 
 If downloads start failing with "Requested format is not available", a
-stale yt-dlp is almost always the cause:
+stale yt-dlp is almost always the cause.
+
+anYTrim updates the yt-dlp it installed each time it starts (unless you
+untick **Check for updates to anYTrim and yt-dlp when anYTrim starts**),
+and **Settings → Toolchain → Re-check / repair tools** updates it on
+demand. A yt-dlp you installed with winget is updated by winget:
 
 ```powershell
 winget upgrade yt-dlp.yt-dlp
 ```
-
-Or press **Settings → Toolchain → Re-check / repair tools**.
 
 ### Keeping anYTrim current
 
@@ -690,7 +693,7 @@ heuristics.
 | Symptom | Fix |
 |---|---|
 | "yt-dlp was not found" | **Settings -> Toolchain -> Install missing tools**, or `winget install yt-dlp.yt-dlp`. Restart anYTrim afterwards. |
-| "Requested format is not available" | `winget upgrade yt-dlp.yt-dlp`. Format ids rotate. |
+| "Requested format is not available" | **Settings -> Toolchain -> Re-check / repair tools** updates yt-dlp. Format ids rotate. |
 | Sign-in / bot check on fetch | Settings → Cookies from browser → `chrome`. Close Chrome first. |
 | HTTP 403 mid-download | The stream URL expired. **Retry** — it resumes from the `.part`. |
 | Merging fails / no audio | ffmpeg not found. Check Settings → Toolchain. |
