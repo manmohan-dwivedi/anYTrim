@@ -265,6 +265,25 @@ check("the old video's late preview URL is ignored",
       cp.preview_source == "https://stale.invalid/old-video", False)
 
 
+section("Enter in the link box while a fetch is still running")
+# The button is greyed out, but returnPressed still fires. A second fetch
+# used to replace the running worker, and a QThread collected mid-run
+# takes the whole app down.
+from anytrim.core.tools import Toolchain  # noqa: E402
+_saved_tools = dp.tools
+dp.tools = Toolchain("yt-dlp", None)    # so the fetch gets past "not found"
+dp.url_input.setText("https://example.invalid/watch?v=busy")
+_busy = _SlowUrl()
+dp._probe = _busy
+_busy.start()
+dp.url_input.returnPressed.emit()
+check("a second fetch does not replace the running one", dp._probe is _busy, True)
+gc.collect()
+spin(lambda: not _busy.isRunning(), 2000)
+check("the app survives Enter mid-fetch", True, True)
+dp.tools = _saved_tools
+
+
 section("A theme change reaches every window")
 w2._set_theme("light")
 check("the other window's header button flips", w1.theme_btn.text(), "Dark")
